@@ -1,0 +1,4 @@
+# Backups and local notes
+*.luau.*
+*.md
+!README.md
