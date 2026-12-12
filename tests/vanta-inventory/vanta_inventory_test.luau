@@ -686,4 +686,173 @@ t.test("ui = false and \"menu\" never wait for the delay", function()
 	t.truthy(menu.bridge_page ~= nil, "the vise-menu page exists from the load")
 end)
 
+-- Drops (T-601): containers another mod adds and removes through vise.events.
+
+local function results_of(heard: { any }, op: string): { any }
+	local out = {}
+	for _, h in heard do
+		if h.name == "vanta_inventory:result" and h.payload.op == op then
+			table.insert(out, h.payload)
+		end
+	end
+	return out
+end
+
+local function emptied(heard: { any }): { string }
+	local out = {}
+	for _, h in heard do
+		if h.name == "vanta_inventory:container_emptied" then
+			table.insert(out, h.payload.id)
+		end
+	end
+	return out
+end
+
+local DROP_EVENTS = { "vanta_inventory:result", "vanta_inventory:container_emptied" }
+
+t.test("drops: add_container checks its request and answers with a code", function()
+	world.x, world.y, world.z, world.natives_ok = 100, 200, 30, true
+	local bus = vise_mock.new_event_bus()
+	local mod = boot(nil, bus, nil, { { "max_containers = 32,", "max_containers = 2," } })
+	local other, heard = peer(bus, DROP_EVENTS)
+	local function add(req)
+		other.events.emit("vanta_inventory:add_container", req)
+	end
+	add({ id = "p1", x = 1, y = 2, z = 3, loot = "supply", request = "a" })
+	add({ id = "drop_X", x = 1, y = 2, z = 3, loot = "supply", request = "b" })
+	add({ id = "drop_" .. string.rep("a", 28), x = 1, y = 2, z = 3, loot = "supply", request = "c" })
+	add({ id = "drop_1", x = "1", y = 2, z = 3, loot = "supply", request = "d" }) -- (VISE refuses NaN in a payload)
+	add({ id = "drop_1", x = 1, y = 2, z = 3, loot = "gold", request = "e" })
+	add("nonsense")
+	add({ id = "drop_1", x = 1, y = 2, z = 3, loot = "supply", request = "f" })
+	add({ id = "drop_1", x = 1, y = 2, z = 3, loot = "supply", request = "g" })
+	add({ id = "drop_2", x = 1, y = 2, z = 3, loot = "supply", request = 7 })
+	add({ id = "drop_3", x = 1, y = 2, z = 3, loot = "supply", request = "h" })
+	local codes = {}
+	for _, r in results_of(heard, "add_container") do
+		table.insert(codes, tostring(r.request) .. "=" .. (if r.ok then "ok" else tostring(r.code)))
+	end
+	t.eq(codes, { "a=bad_request", "b=bad_request", "c=bad_request", "d=bad_request", "e=unknown_loot", "nil=bad_request",
+		"f=ok", "g=duplicate_id", "7=ok", "h=too_many" })
+	t.eq(results_of(heard, "add_container")[7], { op = "add_container", ok = true, id = "drop_1", request = "f" })
+	t.eq(#mod.containers(), 2)
+	t.truthy(has_log("drop drop_1 added at 1.00 2.00 3.00 (loot supply)"))
+	t.eq(vise.storage.get("vi:containers"), nil, "drops are not in the saved container list")
+end)
+
+t.test("drops: searching a drop rolls supply loot, saves it, and announces it empty once", function()
+	world.x, world.y, world.z, world.natives_ok = 100, 200, 30, true
+	local bus = vise_mock.new_event_bus()
+	local mod = boot(nil, bus)
+	local other, heard = peer(bus, DROP_EVENTS)
+	other.events.emit("vanta_inventory:add_container", { id = "drop_1", x = 100, y = 200, z = 30, loot = "supply" })
+	tick()
+	local pid = mod.prompts.drop_1
+	t.truthy(pid ~= nil, "the SEARCH prompt shows near the drop")
+	t.eq(Prompt._state.live[pid].text, "SEARCH")
+	local expected = mod.roll_loot(mod.LOOT_TABLES.supply, mod.container_seed("drop_1"))
+	t.eq(#expected >= 1, true)
+	Prompt._press(pid)
+	tick()
+	for _, d in expected do
+		t.truthy(mod.player:count(d.item) >= 1, d.item)
+	end
+	t.truthy(has_log("container drop_1 rolled supply: "))
+	t.eq(vise.storage.get("vc:crate:drop_1"), "vc1|")
+	t.eq(emptied(heard), { "drop_1" })
+	t.truthy(has_log("drop drop_1 is empty"))
+	Prompt._press(pid)
+	tick()
+	t.eq(emptied(heard), { "drop_1" }, "announced once")
+	-- Remove Test Containers leaves drops alone
+	place(mod)
+	mod.menu:open()
+	mod.menu:_pick("Remove Test Containers")
+	t.eq(#mod.containers(), 1)
+	t.eq(mod.containers()[1].id, "drop_1")
+end)
+
+t.test("drops: a re-added drop keeps what is left and never rolls again", function()
+	world.x, world.y, world.z, world.natives_ok = 100, 200, 30, true
+	local bus = vise_mock.new_event_bus()
+	local box = { entries = {} }
+	local mod = boot(box, bus)
+	local other, heard = peer(bus, DROP_EVENTS)
+	mod.player:add("scrap", 25) -- full: the search rolls but nothing moves
+	other.events.emit("vanta_inventory:add_container", { id = "drop_1", x = 100, y = 200, z = 30, loot = "supply" })
+	tick()
+	Prompt._press(mod.prompts.drop_1)
+	tick()
+	local left = mod.containers()[1].inv:totals()
+	t.truthy(next(left) ~= nil, "loot stays in the drop")
+	t.eq(emptied(heard), {})
+	-- reload: the drop is gone until its owner adds it again
+	vise._unload("reload")
+	mod = boot(box, bus, true)
+	t.eq(#mod.containers(), 0)
+	other.events.emit("vanta_inventory:add_container", { id = "drop_1", x = 100, y = 200, z = 30, loot = "supply" })
+	t.truthy(has_log("drop drop_1 added at 100.00 200.00 30.00 (loot supply, already searched)"))
+	t.eq(mod.containers()[1].inv:totals(), left, "same contents, no new roll")
+	-- an already-empty saved crate is announced as soon as it is added
+	other.events.emit("vanta_inventory:remove_container", { id = "drop_1" })
+	vise.storage.set("vc:crate:drop_9", "vc1|")
+	other.events.emit("vanta_inventory:add_container", { id = "drop_9", x = 100, y = 200, z = 30, loot = "supply" })
+	t.eq(emptied(heard), { "drop_9" })
+end)
+
+t.test("drops: a failed record delete is retried, and the id is busy until it lands", function()
+	world.x, world.y, world.z, world.natives_ok = 100, 200, 30, true
+	local bus = vise_mock.new_event_bus()
+	local mod = boot(nil, bus)
+	local other, heard = peer(bus, DROP_EVENTS)
+	other.events.emit("vanta_inventory:add_container", { id = "drop_1", x = 100, y = 200, z = 30, loot = "supply" })
+	tick()
+	Prompt._press(mod.prompts.drop_1)
+	tick()
+	vise.storage_frozen = true
+	other.events.emit("vanta_inventory:remove_container", { id = "drop_1", request = "r1" })
+	t.truthy(has_log("could not delete crate:drop_1"))
+	other.events.emit("vanta_inventory:add_container", { id = "drop_1", x = 100, y = 200, z = 30, loot = "supply", request = "r2" })
+	t.eq(results_of(heard, "add_container")[2].code, "busy")
+	tick()
+	t.truthy(vise.storage.get("vc:crate:drop_1") ~= nil, "still there while storage refuses")
+	vise.storage_frozen = false
+	tick()
+	t.eq(vise.storage.get("vc:crate:drop_1"), nil)
+	t.truthy(has_log("crate:drop_1 deleted on retry"))
+	other.events.emit("vanta_inventory:add_container", { id = "drop_1", x = 100, y = 200, z = 30, loot = "supply", request = "r3" })
+	t.eq(results_of(heard, "add_container")[3].ok, true)
+	t.eq(mod.containers()[1].rolled, false, "a fresh drop, not the stale record")
+end)
+
+t.test("drops: remove_container removes only drops, with their prompt and record", function()
+	world.x, world.y, world.z, world.natives_ok = 100, 200, 30, true
+	local bus = vise_mock.new_event_bus()
+	local mod = boot(nil, bus)
+	local other, heard = peer(bus, DROP_EVENTS)
+	place(mod) -- p1, a test container
+	other.events.emit("vanta_inventory:add_container", { id = "drop_1", x = 100, y = 200, z = 30, loot = "supply" })
+	tick()
+	Prompt._press(mod.prompts.drop_1)
+	tick()
+	t.truthy(vise.storage.get("vc:crate:drop_1") ~= nil)
+	local pid = mod.prompts.drop_1
+	other.events.emit("vanta_inventory:remove_container", { id = "p1", request = "r1" })
+	other.events.emit("vanta_inventory:remove_container", { id = "drop_7", request = "r2" })
+	other.events.emit("vanta_inventory:remove_container", { request = "r3" })
+	other.events.emit("vanta_inventory:remove_container", { id = "drop_1", request = "r4" })
+	local codes = {}
+	for _, r in results_of(heard, "remove_container") do
+		table.insert(codes, r.request .. "=" .. (if r.ok then "ok" else tostring(r.code)))
+	end
+	t.eq(codes, { "r1=not_found", "r2=not_found", "r3=bad_request", "r4=ok" })
+	t.eq(#mod.containers(), 1, "p1 stays")
+	t.eq(mod.prompts.drop_1, nil)
+	t.truthy(Prompt._state.live[pid] ~= nil, "no prompt native in the handler")
+	tick()
+	t.eq(Prompt._state.live[pid], nil, "its prompt is gone on the next tick")
+	t.eq(vise.storage.get("vc:crate:drop_1"), nil, "its record is deleted")
+	t.truthy(has_log("drop drop_1 removed"))
+end)
+
 return t.finish()

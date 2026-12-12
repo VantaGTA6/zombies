@@ -1,4 +1,4 @@
-# Vanta Inventory — v0.2.3
+# Vanta Inventory — v0.3.0
 
 **Status:** prototype (offline tests pass; not yet run in game) · **Target:** build 1.0.2.1,
 VISE 0.4.0
@@ -128,10 +128,34 @@ and `"removed"` (VISE runs those on the script's tick, where natives work) and s
 | in | `vanta_inventory:give` / `vanta_inventory:take` | `{ item, count, request? }` |
 | in | `vanta_inventory:use` | `{ item, request? }` |
 | in | `vanta_inventory:query` | none |
-| out | `vanta_inventory:result` | `{ op, ok, code?, item?, count?, request? }` (codes from `vanta_core`, or `bad_request`, `not_consumable`) |
+| in | `vanta_inventory:add_container` | `{ id, x, y, z, loot, request? }` (a drop; see below) |
+| in | `vanta_inventory:remove_container` | `{ id, request? }` |
+| out | `vanta_inventory:result` | `{ op, ok, code?, item?, count?, request? }` (codes from `vanta_core`, or `bad_request`, `not_consumable`); for the two container ops `{ op, ok, code?, id?, request? }` |
+| out | `vanta_inventory:container_emptied` | `{ id }`, once, when a drop has nothing left |
 | out | `vanta_inventory:state` | `{ inventory, reason, items = { [id] = count }, weight, max_weight, slots, free_slots }` |
 | out | `vanta_inventory:item_consumed` | `{ inventory, item }` |
 | out | `vanta_core:item_added`, `vanta_core:item_removed`, `vanta_core:inventory_changed` | as in `mods/lib/vanta_core/README.md` (player and containers) |
+
+**Drops** (T-601, for `vanta-drops`): a container another mod adds, with the same SEARCH prompt
+and looting as any other.
+- `add_container`: the id must match `^drop_[a-z0-9_]+$`, at most 32 characters. Codes:
+  - `bad_request`: a bad id or a position that is not three numbers;
+  - `unknown_loot`: no loot table by that name (`roadside`, `supply`);
+  - `duplicate_id`: a container with that id exists;
+  - `too_many`: drops and test containers together reach `max_containers` (32);
+  - `busy`: a removed drop with that id still has a crate record whose delete failed (it is
+    retried from the tick).
+- **Persistence (option A):** the drop list is not saved. After a reload the owning mod adds its
+  live drops again with the same ids. The contents are saved as `crate:<id>` like any container,
+  so a re-added drop keeps what is left and never rolls again.
+- `remove_container`: drops only (`not_found` for test or fixed containers, or an unknown id).
+  It deletes `crate:<id>` and removes the prompt on the next tick (prompt calls are natives).
+- Crate records of drops the owner never adds again after a reload stay in storage.
+- "Remove Test Containers" leaves drops alone.
+- `container_emptied { id }` is sent once per load, when a search leaves a drop empty, or when a
+  drop is added whose saved crate is already empty.
+- The `supply` loot table: 3 rolls of repair kit (2), jerry can (2), bandage ×2–3 (3), canned food
+  ×2 (3), water ×2 (3), duct tape ×1–2 (2) and cash ×10–40 (3); weights in brackets.
 
 Any script on the install can send these events: `give`, `take` and `use` are trusted as they come
 (there is no sender identity in `vise.events`). That is fine for a single-player prototype; a
@@ -139,15 +163,16 @@ server-authoritative version must check them.
 
 ## How to test
 
-Offline: `python -I tools/run_luau_tests.py vanta-inventory` (29 cases: load, seeded loot,
+Offline: `python -I tools/run_luau_tests.py vanta-inventory` (37 cases: load, seeded loot,
 placing, prompt range and release, looting, full inventory, page rows and sprite estimate, using
 an item, reload, corrupt data, refused saves and their retry, save order (looting and removing), `restore_all`, unload at
-shutdown, the optional place key, the events API, the native allowlist, and the three `CONFIG.ui`
-modes).
+shutdown, the optional place key, the events API, the native allowlist, the three `CONFIG.ui`
+modes, and drops: request checks and codes, supply loot and the emptied event, a re-added drop
+after a reload, removal, and a failed record delete).
 
 In game (offline story mode, a disposable save; godmode state recorded): the step-by-step script
 with the expected `vise.log` lines is in `management/handoffs/T-401.md`. Every line of this mod
-starts with `[vanta-inventory]`: `ready v0.2.3`, `container p1 placed at …`, `container p1 rolled
+starts with `[vanta-inventory]`: `ready v0.3.0`, `container p1 placed at …`, `container p1 rolled
 roadside: …`, `container p1 looted: took …`, `used 1 water_bottle (… left)`, `unloaded (reload)`.
 
 ## Known limits and unknowns
