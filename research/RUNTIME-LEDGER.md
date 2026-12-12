@@ -122,6 +122,20 @@ powers and possibly godmode were on during it. Automatic removal and overrides w
 | L-112 | Vanta Console page (vise-menu, Insert) | opens and shows the lines; owner: hard to read, long lines truncated (resolves the on-screen part of L-109). Improvement noted, not implemented | runtime-confirmed (owner) |
 | L-113 | Script tick rate, second 0.4.0 session | `WARN script ticks below configured tick_hz`: 27.4, 26.0, 24.6 Hz in the first 30 s, none after | runtime-observed |
 
+## Vanta Inventory first launch (T-401, 2026-12-12)
+
+Install: VISE 0.4.0, files from main `7630fa1` (deploy record in `management/handoffs/T-401.md`).
+Evidence outside git: `vise.log` (71 lines, sha256 `A3D04563…9020`) and the runner's `play.log`
+(386 lines, sha256 `82032E0F…E3F6`).
+
+| ID | Behaviour | Result | Level |
+|---|---|---|---|
+| L-114 | First launch with `vanta-inventory.luau` v0.1.0 active | boot normal (`verified=6828`, `loaded=4, failed=0`); `[vanta-inventory] ready v0.1.0 (player: 0 items in 0 slots, 0 containers, ui on, prompts on)`; then, first `ui_kit` use on this install: atlas `ui_kit_atlas.png` loaded 2048x1024, `ui_kit: drawing with game (game sprites)`, `[console] first sync ok`. About 47 s after start the runner logged `unhandled exception 0x80000003` (breakpoint) in the game image at `+0x193e00f`, `rax/rcx/rsi = 0x80070057` (`E_INVALIDARG`), stack game image `+0x34c001` ← `vise_core.dll+0x58185` ← … ← `vise-luau.asi` (Luau call) ← `vise_core` script-tick hook. The game closed. Reading: a Luau call through VISE into a game function returned `E_INVALIDARG` and the game asserted. Which call is **unknown**; `ui_kit` drawing is the main suspect (only new caller, `UI.tick` every tick) but not proven. No container prompt existed (0 containers) | failure-reproduced (one crash); cause unknown |
+
+Isolation plan, one variable per launch: (1) inventory moved to `scripts\.disabled\`, everything
+else unchanged; (2) if (1) is stable, inventory still off and one VISE `ui_kit` example on, to
+test `ui_kit` alone; (3) inventory on with its page disabled (needs a Survival Core change).
+
 ## How to add a row
 
 Copy the native's name, hash and the exact signature string you passed, the arguments and the
