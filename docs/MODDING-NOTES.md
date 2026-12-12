@@ -12,6 +12,9 @@ Build: **1.0.2.1** (Xbox Series). Nothing in this document is valid for another 
 |---|---|---|
 | Runner (larp) | `1.3.1` stable, `release/v1.3.1`, commit `01a5913403c77f5f86823079791e963f92998daf` | `<LarpRoot>` |
 | Script extender | VISE `0.3.2`, ABI `1.1`, Luau `0.748` | `<LarpRoot>\bin` |
+
+Upstream VISE `0.4.0` was released on 2026-12-11 and is **not installed** yet (see
+`management/DECISIONS.md` D-002). Every statement below is about 0.3.2 unless it says otherwise.
 | Game | `1.0.2.1` | `<GameRoot>` |
 
 larp launches the game; VISE is loaded into it by `xinput1_4.dll` (the proxy). VISE is what
@@ -23,7 +26,7 @@ exposes natives to Luau. Updates to larp do **not** touch `bin/`, so VISE and th
 |---|---|
 | `<LarpRoot>\bin\scripts\` | **the only watched folder.** A `.luau` here runs. |
 | `<LarpRoot>\bin\scripts\lib\` | shared modules, pulled in with `require("name")` |
-| `<LarpRoot>\bin\scripts\examples\` | 44 working example mods shipped with VISE |
+| `<LarpRoot>\bin\scripts\examples\` | 36 example scripts shipped with VISE 0.3.2 (counted 2026-12-12) |
 | `<LarpRoot>\bin\scripts\.data\` | per-script JSON storage (`vise.storage`) |
 | `<LarpRoot>\bin\scripts\.disabled\` | scripts parked out of the way (dotfolder is not watched) |
 | `<LarpRoot>\bin\vise.ini` | `tick_hz = 60`, `enable_luau_watch = true` |
@@ -89,11 +92,12 @@ None of them appears in `profiles/natives.1.0.2.1.json`. They resolve through a 
 hud_hint, interaction_text, text_labels, text_messages, script_tick, script_context
 ```
 
-All six are present on this build, so all five should be available. **The upstream cookbook also
+All six are present on this build, and the boot log reports all five as `ready`. **The upstream cookbook also
 documents `VISE::_CREATE_PED`, `VISE::_CREATE_VEHICLE`, `VISE::_LOAD_OUTFIT_COLLECTION` and
 `VISE::_SET_TIMECYCLE_VAR_OVERRIDE`, and none of those four names exists in `vise_core.dll 0.3.2`
-as installed here.** Do not use them without first checking
-`vise.native.resolve("VISE::_CREATE_PED")` in game. This is exactly how the `TRYING_TO_ENTER`
+as installed here.** They were added in VISE `0.4.0` (released 2026-12-11), so they become
+available only after the upgrade, and even then must be checked with
+`vise.native.resolve("VISE::_CREATE_PED")` in game before use. This is exactly how the `TRYING_TO_ENTER`
 crash happened; the upstream docs can run ahead of the installed binary.
 
 ## 5. How to make an NPC dealer without a ped-creation native
@@ -125,6 +129,21 @@ close, greyed rows), and `game_ui.luau` wraps notices, hint boxes, prompts, aler
 **Avoid `GameUI.hint` while the player must keep control**: its W/S/E/D footer captured the
 keyboard and broke steering on this rig. Use `vise.gameui.notice` or a prompt instead.
 
+## 5b. Key map on the test install
+
+`vise.input` cannot swallow keys, so two scripts sharing a key both fire, and the game may see it too.
+Check this table before binding anything, and update it when a binding changes.
+
+| Key | Owner | Action |
+|---|---|---|
+| F2 | `super_powers.luau` (VISE example) | master toggle |
+| SPACE | `super_powers.luau` | super jump / glide |
+| NUMPAD5, NUMPAD8 | `super_powers.luau` | dash, blast punch |
+| F4 / Insert | `vise-menu` | open the VISE menu (`vise_trainer.luau` also logs on F4) |
+| F5, F6 | `vise_trainer.luau` (VISE example) | godmode, never-wanted |
+| 1, 2, 3, 4, 6, 7, 8, 9 (top row) | `vehicle-access.luau` | see `mods/vehicle-access/README.md` |
+| F7, F8 | nobody — **do not use** | they reach the game (F8 moves the clock) |
+
 ## 6. Debugging
 
 ```powershell
@@ -136,7 +155,9 @@ Get-Content '<LarpRoot>\bin\vise.log' -Wait -Tail 40 | Select-String 'vehicle-ac
 - The watcher reloads on **content** change in `scripts/` root. Edits under `scripts/lib/` do not
   trigger a reload of the script that includes them; touch the entry script (bump a version
   string) to force it.
-- A script over `256 KiB` is silently not reloaded; the previous version keeps running.
+- Script size is capped by `max_source_bytes` (`[luau]` in `vise.ini`). The default is **64 KiB in
+  0.3.2** and 256 KiB from 0.4.0 (upstream changelog); it counts bytes on disk, so CR LF line ends
+  add a byte per line. Keep entry scripts and modules well under the installed limit.
 - The in-game `Vanta Console` page (F4 → Extensions & Custom Menus) works but is a menu with
   scroll, not a terminal. A PowerShell tail is clearer.
 - Write files from PowerShell with `New-Object System.Text.UTF8Encoding($false)`. `Set-Content
@@ -168,7 +189,7 @@ Get-Content '<LarpRoot>\bin\vise.log' -Wait -Tail 40 | Select-String 'vehicle-ac
 
 **Neighbouring projects**
 
-- Kali's zombie mod (not ours, do not duplicate) — https://github.com/VantaGTA6/zombies
+- Kali's zombie mod (private team repository; not ours, do not duplicate — D-004)
 - VODKA larp fork — https://github.com/skuza-oss/vodka (evaluated and rejected: no
   `vise_core`/Luau support, would drop VISE and all our tooling)
 - Veyra-NRVideo — https://github.com/Likely7/Veyra-NRVideo (evaluated and rejected: external
@@ -183,6 +204,9 @@ GTA V header applies without checking this build's signatures.
 
 | File | Contents |
 |---|---|
+| `research/RUNTIME-LEDGER.md` | one row per native or behaviour tested in game, with its evidence level |
+| `docs/MOD-CONTRACT.md` | what every mod must meet before it is called done |
+| `management/` | status, tasks, roadmap, decisions and handoffs (start with `AGENTS.md`) |
 | `probes/vehicle-targeting-1.0.2.1.md` | **the experiment log.** Every vehicle-targeting test, its evidence and its limits. Owned by the vehicle workstream; read it before touching targeting |
 | `research/survival-systems.md` | what the catalog supports for survival, the build order, and what is blocked |
 | `mods/vehicle-access/README.md` | the vehicle mod: keys, what is signed vs measured, known unknowns |

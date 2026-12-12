@@ -1,0 +1,14 @@
+{
+  "schema": "vanta.runtime_map.v1",
+  "deploy": [
+    { "repo": "mods/vehicle-access/vehicle-access.luau", "install": "bin/scripts/vehicle-access.luau" },
+    { "repo": "mods/lib/vanta_console.luau", "install": "bin/scripts/lib/vanta_console.luau" },
+    { "repo": "probes/vehicle-nearby.luau", "install": "bin/scripts/.disabled/vehicle-nearby.luau" },
+    { "repo": "probes/vehicle-traffic-sweep.luau", "install": "bin/scripts/.disabled/vehicle-traffic-sweep.luau" }
+  ],
+  "watch_data": {
+    "vehicle-access.json": ["enabled"],
+    "super_powers.json": ["enabled", "god_protection"]
+  },
+  "log_prefixes": ["[vehicle-access]", "[console] [vehicle-access]"]
+}

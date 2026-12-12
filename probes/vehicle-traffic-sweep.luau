@@ -1,4 +1,4 @@
--- Traffic removal experiment, informed by VantaGTA6/zombies @ 1d2d50a.
+-- Traffic removal experiment, informed by Kali's zombie mod (credited in probes/vehicle-targeting-1.0.2.1.md).
 -- 2: read-only classification. 8: remove ONE eligible occupied vehicle.
 -- Never deletes pedestrians directly; no automatic deletion at this stage.
 local clock=0

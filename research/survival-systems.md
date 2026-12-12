@@ -1,8 +1,10 @@
 # Survival systems: what the catalog already supports
 
 Measured against build `1.0.2.1` and the 6,829-native catalog in this repository.
-"Callable today" means the native has a compact ABI string (the same token format
-`vise.native.call` consumes), so it can be used without further reverse engineering.
+"Documented ABI" means the native has a compact ABI string (the same token format
+`vise.native.call` consumes), so it can be *called* without further reverse engineering. It says
+nothing about whether the call *works*: runtime results live in
+[`RUNTIME-LEDGER.md`](RUNTIME-LEDGER.md), and the last column below summarises them.
 "Unvalidated" means no signature from VISE, no `verified-*` tier from ScriptHook VI and no
 deep-RE confirmation: it needs a probe before it can carry a system.
 
@@ -14,23 +16,25 @@ deep-RE confirmation: it needs a probe before it can carry a system.
 
 ## Coverage
 
-| System | Natives | Callable today | Unvalidated |
-|---|---|---|---|
-| Vehicle access | 5 | 5 | 0 |
-| World density | 6 | 6 | 0 |
-| Vehicle health | 11 | 11 | 0 |
-| Vehicle parts | 3 | 3 | 0 |
-| Props / building | 3 | 3 | 0 |
-| Ped creation | 4 | 3 / 4 | 1 |
-| Game inventory (`INVENTORY::`) | 97 | 29 | 55 |
-| Item database (`ITEMDATABASE::`) | 85 | 15 | 31 |
-| World pickups | 18 | 5 | 9 |
-| Dealers / prices | 2 | 1 | 1 |
+| System | Natives | Documented ABI | Unvalidated | Runtime evidence (2026-12-12) |
+|---|---|---|---|---|
+| Vehicle access | 5 | 5 | 0 | entry-context unlock confirmed in one scenario (L-003, L-004); closest-vehicle search fails (L-001) |
+| World density | 6 | 6 | 0 | **setters return but traffic keeps spawning** (L-011, L-012); removal works (L-014) |
+| Vehicle health | 11 | 11 | 0 | confirmed, scale 0..1 (L-007) |
+| Vehicle parts | 3 | 3 | 0 | full repair reattaches parts; no per-part reattach (L-009) |
+| Props / building | 3 | 3 | 0 | none |
+| Ped creation | 4 | 3 / 4 | 1 | none; `VISE::_CREATE_PED` arrives with VISE 0.4.0 |
+| Game inventory (`INVENTORY::`) | 97 | 29 | 55 | none |
+| Item database (`ITEMDATABASE::`) | 85 | 15 | 31 | none |
+| World pickups | 18 | 5 | 9 | none |
+| Dealers / prices | 2 | 1 | 1 | none |
 
-## Ready today
+## Documented calls and what happened when we used them
 
 ```lua
 -- 1. world density (multipliers apply to the current frame, so call them on tick)
+--    Measured: the setters return, but ambient traffic keeps spawning (ledger L-011/L-012).
+--    The pedestrian multiplier below has not been tested by us.
 vise.native.call("VEHICLE::SET_RANDOM_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME", "f32->", 0.0)
 vise.native.call("VEHICLE::SET_PARKED_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME", "f32->", 0.0)
 vise.native.call("PED::SET_PED_DENSITY_MULTIPLIER_THIS_FRAME", "f32->", 0.2)
@@ -100,11 +104,12 @@ they can be probed. That is the real cost of the inventory system, not the calli
 
 ## Build order
 
-1. **Vehicle access.** Done in principle; the contextual target
-   (`GET_VEHICLE_PED_IS_ENTERING`) works and door unlocking is confirmed in the tested scenario.
-   Nearby enumeration has also been confirmed; remaining: integrate proximity-only unlocking.
+1. **Vehicle access.** Prototype. The contextual target (`GET_VEHICLE_PED_IS_ENTERING`) and door
+   unlocking are confirmed in one tested scenario; nearby enumeration is confirmed. Remaining:
+   proximity-only unlocking, wider vehicle coverage, and re-confirmation on the target VISE
+   version (tasks T-104, T-201).
 2. **Vehicle condition.** Engine/body/petrol health plus broken-off parts read-outs. Partially measured; this is the state the parts economy will act on.
-3. **Parts as server state.** Keep the part requirement in the server (SixM), not in the client
+3. **Parts as server state.** Keep the part requirement in the server (a future server-authoritative layer), not in the client
    script: a client that decides whether you own a part is a client that can be edited.
 4. **A source for items.** The inventory decision (game-native vs server-side) cannot be made
    until there is something to hold. An interaction point that hands over items, staged so it

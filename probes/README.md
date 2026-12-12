@@ -34,10 +34,18 @@ hard crash becomes a data point instead of an unexplained freeze.
 
 ## Running it
 
+> **Before the next run:** `probe.luau` still binds **F7/F8**. Those keys are not swallowed by
+> `vise.input` and also reach the game (F8 moved the clock, ledger row L-101). Rebind them to free
+> keys from the key map in `docs/MODDING-NOTES.md` first (task T-203). Only the runtime owner runs
+> probes (`management/STATUS.md`), and `research/RUNTIME-LEDGER.md` must be checked so no native is
+> probed twice.
+
 1. Copy `probe.luau` into the VISE `scripts/` folder.
 2. Load a save in story mode and wait for the world to settle.
-3. Press **F7** once. Watch what happens to the game.
-4. Press **F7** again for the next native, or **F8** to dump everything collected so far.
+3. Press the run key once. Watch what happens to the game.
+4. Press the run key again for the next native, or the report key to dump everything collected so far.
+5. Copy `vise.log` and `.data/probe.json` right away (the log is overwritten at the next launch)
+   and record each result in the ledger.
 
 Results land in `<scripts_dir>/.data/probe.json`. Progress survives hot reload.
 
@@ -53,24 +61,14 @@ Both `error` and `crashed` are useful: they tell us the declared signature is wr
 is to narrow the arity by trying a neighbouring shape (`->`, `->i32`, `i32->`, `h->`) and seeing
 which one stops erroring.
 
-## Where this leads: a zombie mod that validates as it plays
+## Where this leads
 
-The GTA V zombie mods (Zombie Apocalypse, Simple Zombies) are a good template because they lean
-on exactly the systems we know least about in VI: ped relationships, combat behaviour, task
-scheduling, death and ragdoll handling.
+Probes exist to unblock the systems on the roadmap (`management/ROADMAP.md`), in priority order:
+pickups and item natives for loot and inventory, then ped creation for an NPC dealer. Pick the next
+probe from the system that needs it, not from the list order.
 
-The idea is a **Zombie Lab** mod where every feature is built on one unvalidated native, behind a
-toggle:
-
-| Feature | Native it validates |
-|---|---|
-| Hostile crowd | the `PLAYER::_*RELATIONSHIP*` family (tier A, 21 natives) |
-| Horde behaviour | `PED::_SET_PED_BRAWLING_STYLE` and the `TASK::*` wander/flee group |
-| Melee-only attackers | weapon and combat natives still unsigned |
-| Downed, then rising again | ragdoll, health and revive natives |
-
-If a toggle kills the game, the probe log already says which native was in flight. That is the
-difference between "the mod is unstable" and "this native is misdocumented".
+A zombie mod is **not** a goal here: another team member already maintains one, with its own test
+bench, and it must not be duplicated (`management/DECISIONS.md` D-004).
 
 ## Rules
 

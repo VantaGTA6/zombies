@@ -25,6 +25,8 @@ User test confirmed `[vehicle-access] ENTER HIT distance=1.50m` after `ENTER BEG
 
 NUMPAD4: one manually triggered call with the same signature and false; require existing entity of vehicle type and distance <= 4m before calling `SET_VEHICLE_DOORS_LOCKED(h, 1)`. No hotwire, health or other setter. A successful setter return does not prove door behavior. Verify visually whether the locked car becomes enterable without breaking the window. NUMPAD8 no longer triggers Vehicle Access, avoiding conflict with Super Powers.
 
+> Later versions moved the trigger from NUMPAD4 to **top-row 4** (NUMPAD keys belong to Super Powers). The current procedure is in `mods/vehicle-access/README.md`, section "Reproducing the unlock test".
+
 ### v0.14.5 — positive unlock result (2026-12-11)
 
 User reports that unlocking worked. Local VISE log independently confirms first attempt returned NULL (no write), followed by a second manual attempt during entry with vehicle type/existence checks passing, distance 1.55 m, and `UNLOCK SETTER RETURNED`. Larp PID 6512 remained responding. The visual outcome is user-reported, not independently captured. This validates contextual detection + door-unlock in one tested scenario; idle proximity and broader vehicle coverage remain unverified. Top-row 4 works. No hotwire or health changes were made by this test.
@@ -39,9 +41,9 @@ User observed `RAY START OK id=70438`, followed by `RAY RESULT ERROR vise.native
 
 ### Kali Zombies audit and independent follow-up
 
-Source: https://github.com/VantaGTA6/zombies/blob/1d2d50aac0c602ba54c0080dbae12fd96ae3237c/zombies.luau (lines 35–61, 160–208, 358–367, 423–453). The source attributes the managed entity array layout to VISE/Kerosene. `PED::GET_PED_NEARBY_VEHICLES` hash `0x05DEF27D30079634`, RVA `0x04BCB6A0`, candidate `h,buf->`; output pointer to array, count at +0x10, 16-byte handles beginning +0x28. Independent read-only probe `vehicle-nearby.luau` on top-row 2, one manual attempt. Runtime validation pending. No zombie code installed and no deletion performed.
+Source: the team's zombie mod by Kali (private team repository; not reproduced here). That source attributes the managed entity array layout to VISE/Kerosene. `PED::GET_PED_NEARBY_VEHICLES` hash `0x05DEF27D30079634`, RVA `0x04BCB6A0`, candidate `h,buf->`; output pointer to array, count at +0x10, 16-byte handles beginning +0x28. Independent read-only probe `vehicle-nearby.luau` on top-row 2, one manual attempt. Runtime validation pending. No zombie code installed and no deletion performed.
 
-Vehicle Access v0.14.6: top-row 7 toggles traffic generation policy (general/random/roads=0, parked=1), no pedestrian override. Road hash `0x48E24B3273B0167D` corroborated by local signature catalog. No active vehicle sweep yet: existing occupied cars may persist. Kali's code intentionally preserves trains, mission entities and nearby visible traffic, and is not proof of universal zero traffic. Do not enable both density controllers together. No upstream license file was present at the audited commit; implementation independently written from observed ABI and behavior, credited above; no publication.
+Vehicle Access v0.14.6: top-row 7 toggles traffic generation policy (general/random/roads=0, parked=1), no pedestrian override. Road hash `0x48E24B3273B0167D` corroborated by local signature catalog. No active vehicle sweep yet: existing occupied cars may persist. Kali's code intentionally preserves trains, mission entities and nearby visible traffic, and is not proof of universal zero traffic. Do not enable both density controllers together. That source carried no licence file when it was consulted; implementation independently written from observed ABI and behavior, credited above; no publication.
 
 ### Nearby array positive result and traffic override limitation
 

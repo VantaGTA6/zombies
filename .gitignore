@@ -2,3 +2,7 @@ __pycache__/
 *.pyc
 .DS_Store
 Thumbs.db
+
+# local machine configuration and runtime captures (never commit)
+tools/runtime.local.json
+.runtime/

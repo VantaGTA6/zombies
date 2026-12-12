@@ -2,9 +2,14 @@
 
 GTA VI native catalog (Xbox Series build `1.0.2.1`) for mod development.
 
-**6,829 natives** with a canonical name, a 64-bit hash and a binary-verified handler RVA.
+**6,829 natives** with a canonical name, a 64-bit hash and a handler RVA as published by VISE.
 **2,490 (36.5%) carry a disassembly-derived signature**, and every entry is cross-checked
 against an independent NativeDB for the same executable.
+
+> On our test install (VISE 0.3.2), VISE's live handler check verified 6,814 handlers and
+> skipped 15 at boot; it registered 6,819 natives. Treat the remaining entries as catalogued only.
+> Behaviour observed in game is recorded in [`research/RUNTIME-LEDGER.md`](research/RUNTIME-LEDGER.md);
+> contributors start at [`AGENTS.md`](AGENTS.md).
 
 **Browsable site:** https://vantagta6.github.io/natives/
 

@@ -46,6 +46,28 @@ vehicle (54.36 m) at 80 m with flags 70. The newer PED::GET_PED_NEARBY_VEHICLES 
 successfully enumerated 10 valid vehicles, nearest 2.87 m, without attempting entry. This is
 used by the traffic sweep; proximity-only unlocking is not integrated yet.
 
+## Reproducing the unlock test (v0.14.9)
+
+The procedure task T-104 re-runs after a VISE upgrade. Results go to the ledger (L-003, L-004).
+
+1. Offline story mode, disposable save. Record whether godmode (`super_powers`) and automatic
+   traffic removal (key 7, persisted in `.data/vehicle-access.json`) are on.
+2. Confirm `vise.log` shows `[vehicle-access] ready v0.14.9`.
+3. Walk to a locked parked car and start entering it (the game shows its own break-the-window
+   prompt). During the entry animation press **top-row 4** once.
+4. Expected log sequence:
+   - `UNLOCK BEGIN entering h,b->h false`
+   - either `UNLOCK ENTER NULL; no write; manual retry allowed` → start entering again and press 4
+     (a NULL result does not consume the attempt),
+   - or `UNLOCK TARGET distance=<d>m` with `d <= 4.0`, then `UNLOCK SETTER RETURNED; door behavior not yet verified`.
+5. Check visually that the door opens without breaking the window; note it as owner-observed.
+6. Only one successful attempt per script load: a second press logs `UNLOCK test already used; no
+   repeat`. Bump the file (or reload the game) to test again.
+7. Copy `vise.log` right away; it is overwritten at the next launch.
+
+Last confirmed: 2026-12-11 on v0.14.5 (same code path as v0.14.9), VISE 0.3.2. Not yet re-run on
+v0.14.9 itself.
+
 ## Traffic modes (v0.14.9)
 
 Key 7 enables per-frame density overrides and one eligible occupied NPC vehicle removal per
@@ -109,11 +131,15 @@ keys, it cannot swallow them, so every press also reached the game (F8 moved the
 clearer than the in-game menu:
 
 ```powershell
-Get-Content 'E:\Games\Larp\bin\vise.log' -Wait -Tail 40 | Select-String 'vehicle-access'
+Get-Content -LiteralPath '<LarpRoot>\bin\vise.log' -Wait -Tail 40 | Select-String 'vehicle-access'
 ```
 
 The bundled `scripts\reminder.luau` example logs a line per second and drowns everything else; it
 lives in `scripts\.disabled\` here.
+
+Runtime results for every native this mod uses are in
+[`research/RUNTIME-LEDGER.md`](../../research/RUNTIME-LEDGER.md) (rows L-001 to L-014). All of them
+were recorded on VISE 0.3.2 and must be re-confirmed after an upgrade.
 
 ## Known unknowns
 

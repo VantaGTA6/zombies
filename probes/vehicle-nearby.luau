@@ -1,5 +1,6 @@
 -- Independent diagnostic based on the managed-array ABI described in
--- VantaGTA6/zombies commit 1d2d50a, credited there to Kerosene / VISE.
+-- Kali's zombie mod (credited in probes/vehicle-targeting-1.0.2.1.md);
+-- that source credits the layout to Kerosene / VISE.
 -- One manual call; read-only; no traffic deletion or door changes.
 local attempted=false
 local function log(s: string) vise.log("[vehicle-access] NEARBY "..s) end

@@ -162,7 +162,7 @@ local function run_pending()
     end
 end
 
--- Traffic-only policy, informed by Kali's zombies commit 1d2d50a.
+-- Traffic-only policy, informed by Kali's zombie mod (credited in probes/vehicle-targeting-1.0.2.1.md).
 -- No pedestrian overrides, no deletion, preserve parked vehicles.
 -- VISE zones-pathfind-scripts RE: bDisableVehicles, bDisablePeds.
 -- This is scoped to the active game script thread; global effectiveness is unverified.
@@ -526,7 +526,7 @@ end
 
 local traffic_sweep_tick
 do
--- Traffic removal experiment, informed by VantaGTA6/zombies @ 1d2d50a.
+-- Traffic removal experiment, informed by Kali's zombie mod (credited in probes/vehicle-targeting-1.0.2.1.md).
 -- 2: read-only classification. 8: remove ONE eligible occupied vehicle.
 -- Integrated controller; automatic mode follows Vehicle Access key 7.
 local clock=0
