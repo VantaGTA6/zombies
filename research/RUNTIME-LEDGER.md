@@ -132,9 +132,27 @@ Evidence outside git: `vise.log` (71 lines, sha256 `A3D04563…9020`) and the ru
 |---|---|---|---|
 | L-114 | First launch with `vanta-inventory.luau` v0.1.0 active | boot normal (`verified=6828`, `loaded=4, failed=0`); `[vanta-inventory] ready v0.1.0 (player: 0 items in 0 slots, 0 containers, ui on, prompts on)`; then, first `ui_kit` use on this install: atlas `ui_kit_atlas.png` loaded 2048x1024, `ui_kit: drawing with game (game sprites)`, `[console] first sync ok`. About 47 s after start the runner logged `unhandled exception 0x80000003` (breakpoint) in the game image at `+0x193e00f`, `rax/rcx/rsi = 0x80070057` (`E_INVALIDARG`), stack game image `+0x34c001` ← `vise_core.dll+0x58185` ← … ← `vise-luau.asi` (Luau call) ← `vise_core` script-tick hook. The game closed. Reading: a Luau call through VISE into a game function returned `E_INVALIDARG` and the game asserted. Which call is **unknown**; `ui_kit` drawing is the main suspect (only new caller, `UI.tick` every tick) but not proven. No container prompt existed (0 containers) | failure-reproduced (one crash); cause unknown |
 
-Isolation plan, one variable per launch: (1) inventory moved to `scripts\.disabled\`, everything
-else unchanged; (2) if (1) is stable, inventory still off and one VISE `ui_kit` example on, to
-test `ui_kit` alone; (3) inventory on with its page disabled (needs a Survival Core change).
+### Isolation (T-402), one variable per step, same game process for steps 2-4
+
+Step 1 is a cold launch; steps 2-4 were hot-loaded (`enable_luau_watch`) into that running game
+(larp PID 13924, started 14:48) while the owner stood idle on foot. Evidence outside git:
+`T-402-steps1-4-vise-20261212-150652.log` (sha256 `F46FC19C…BCA86`).
+
+| ID | Behaviour | Result | Level |
+|---|---|---|---|
+| L-115 | Step 1: cold launch, `vanta-inventory.luau` in `scripts\.disabled\`, every other file as in L-114 | game up from 14:48 through 15:06 (18 min), no error lines, only `tick_hz` warnings | runtime-confirmed (one launch) |
+| L-116 | Step 2: VISE example `ui_kit_hello.luau` (bundle 0.4.0, 827 B, sha256 `FF580637…4C3B`; binds F5 + LB/D-pad right, never pressed) hot-loaded at 14:58:08, page never opened | same `ui_kit` start lines as L-114 (`picture_load` of the 2048x1024 atlas, `drawing with game`), then lines L-114 never reached: `game ui atlas: built 2048x1024 from the game's files … in 1005 ms`, `ui_kit: text and buttons now in the game's own font and icons`; 13 × `last 600 ticks: 0 game frames without a tick`; no crash in 2 min 55 s; removed at 15:01:03 | runtime-confirmed (hot load only) |
+| L-117 | Step 3: inventory v0.2.0 (main `c45da33`, one line changed `ui = true` → `ui = false`, 31114 B, sha256 `5D95F253…2F73`) hot-loaded at 15:01:28 | `ready v0.2.0 (… ui off, prompts on)`; no other line, no crash in 2 min 32 s | runtime-confirmed (hot load only) |
+| L-118 | Step 4: inventory v0.2.0 exactly as committed in `c45da33` (`ui = true`, 31113 B, sha256 `F8DB309B…014C`) hot-loaded over step 3 at 15:04:12 | `unloaded (reload)`, `ready v0.2.0 (… ui on, prompts on)`, `ui_kit` start lines including the game-font atlas build, 12 × `0 game frames without a tick`; no crash in 2 min 24 s; left installed | runtime-confirmed (hot load only) |
+
+Reading (hypothesis): neither `ui_kit` alone nor the inventory with `ui_kit` crashes when loaded
+into a game that is already running. The one difference left from L-114 is **when** it loads: at
+game start (scripts load before the player is ready) instead of minutes later. In L-114 the log
+stops before VISE's game-font atlas build (`game ui atlas: built …`) that both hot loads logged
+about 1 s after `drawing with game`; the faulting call went into game code directly (RVA
+`0x0034C001`, below every native handler), as the game-UI bridge does. So the suspect is the
+`ui_kit` / VISE game-UI start-up path (game atlas or game font) run early in the session, not the
+inventory's own logic. Not proven: a cold launch with `ui_kit` active is the reproducing test.
 
 ## How to add a row
 
