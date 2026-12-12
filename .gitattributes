@@ -1,3 +1,6 @@
 # Vendored data is kept byte-for-byte as published upstream: its sha256 is recorded in
 # NOTICE.md and checked by tools/validate.py, so git must never convert its line endings.
 data/*.json -text
+
+# Luau sources: identical bytes in every worktree and on the install, so deploy hashes match.
+*.luau text eol=lf
