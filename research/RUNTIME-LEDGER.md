@@ -175,6 +175,27 @@ outside git: run `T-401-run-vise-20261212-160427.log` (329 lines, sha256 `2991E9
 | L-122 | `VEHICLE::SET_ALL_VEHICLE_GENERATORS_ACTIVE_IN_AREA` `0x62AF3F33444ECB04` (RVA `0x04A8DE20`, in the installed 0.4.0 profile) as a new cause for source-level traffic blocking (D-007, L-013). Seen in a third-party script with `v3,v3,b,b->`; VISE 0.4.0's own `vise.d.luau` gives `v3,v3,b->` `[MEDIUM] unused_trailing_params`, and its ragetools diff report lists the prototype `(Vector3, Vector3, BOOL, BOOL)` with the `v3,v3,b->` form. Which form is right, the meaning of the bools and whether it affects generators that are already streamed are unknown. Related in the profile: `SET_ALL_VEHICLE_GENERATORS_ACTIVE` `0x775FD3DBC2A69191`, `_SET_ALL_VEHICLE_GENERATORS_ACTIVE_IN_VOLUME` `0x72BB4D8B509D51E6`, `_…_WITHIN_VOLUME` `0x0F2D2B4ABDB00346` | not run | hypothesis (static: signature unresolved) |
 | L-123 | `ENTITY::_GET_ENTITIES_NEAR_POINT` `0xF9ACE1E1A64A83B4` (RVA `0x03C096B0`, in the installed profile) to list entities around a point. No signature in `vise.d.luau`; a VISE re-shard gives `v3,f32,i32,i32->i32` marked `rage.tools listing-guess`; VISE's cookbook mentions it for finding a spawned vehicle | not run | hypothesis (no usable signature) |
 
+### Combined session: fuel, health probe, hunger/thirst, dealer (2026-12-12)
+
+Same game process as L-120 (cold launch 16:11:51). Hot-loaded from main `8972a4d`, one script per
+part: `vanta-inventory` v0.2.3 (33461 B, `CCF0A7A1…C607`) and `vanta-fuel` v0.1.0 (36866 B,
+`1FED287A…C101`) at 16:21:13; `probes/health-probe.luau` from `1608e67` (4930 B, `6DC07E74…1D92`)
+at 16:36:30, removed after its verdict; `vanta-survival` v0.1.0 with the test rates
+`hunger_per_minute = 100 / 2`, `thirst_per_minute = 100 / 1` (15194 B, `5D33FE0E…DF5D`) at 16:36:55,
+replaced by the committed file (15196 B, `6476D741…A3A4`) at 16:40:25; `vanta-dealer` v0.1.0
+(27070 B, `B38C5531…145A`) at 16:39:22. Backup `20261212-162101`. Super Powers off, `god_protection`
+stored true (godmode may have been active). Evidence outside git:
+`T-50x-combined-vise-20261212-164025.log` (296 lines, sha256 `0BBB077D…65A3`). No error lines; no crash.
+
+| ID | Behaviour | Result | Level |
+|---|---|---|---|
+| L-124 | `vanta-fuel` empty-tank stop: `SET_VEHICLE_ENGINE_ON(veh, false, true, true)` (`stop_method = "engine_off"`) | car v2 drained with Shift+3, driven until `FUEL LEVEL v2 2 -> 3 (0.0 L)`, `STOP v2 needed (empty) running=true`, `STOP v2 engine-off call #1`; owner: the engine went off and the car could not be driven while holding the throttle; one call logged at first, `RELEASE v2 (refuelled) after 7 engine-off calls` at the end (the engine was cut again 6 more times while the car stood empty). Idling burns little (`idle_lps` 0.002: about 8 min per litre), so "within a minute of idling" in T-501's script is wrong: drive instead | runtime-confirmed |
+| L-125 | `vanta-fuel` refuel and restart: release with `SET_VEHICLE_ENGINE_ON(veh, false, true, false)` | `REFUEL v2 station t1 +50.0 L: 0.0 -> 50.0`, `RELEASE v2 (refuelled)`; owner: the car started and drove (`EXIT v2 fuel=49.5/50`). A fuel point more than 10 m from the car refuses (`Park your car within 10 m`); the car cannot be pushed there when empty | runtime-confirmed |
+| L-126 | `prompt_helpers` prompts from Vanta scripts (L-107): fuel point and dealer | prompts show and hide by distance (`prompt station:t1 shown: FILL UP v2 (0%)`) and press through (`prompt station:t1 pressed`, dealer trade). The prompt shows the glyph **F**, but **E** completed it, after about 3 presses (owner); F is also the game's enter-vehicle button, so pressing it near the car entered the car instead. Which key/hold the prompt needs is still unclear | runtime-confirmed (shown/pressed); key unclear |
+| L-127 | Ped health natives (T-502 option a), VISE forms: `GET_ENTITY_HEALTH` `h->i32`, `GET_ENTITY_MAX_HEALTH` `h->i32`, `SET_ENTITY_HEALTH` `h,i32,u64,u64,b,b->` (zero instigator, false, false) | `READ health=167 max=170`; `same: wrote 167 read 167`; `minus: wrote 157 read 157`; `restore: wrote 167 read 167`; each read on the next step (2 s later). No crash. Scale for this ped: max 170. Godmode may have been on (it did not block the set) | runtime-confirmed (player ped, on foot) |
+| L-128 | `vanta-survival` decay, levels and item use through `vanta_inventory:item_consumed` | at test rates: thirst `fine -> thirsty (50%)`, `-> parched (75%)`, `-> dehydrated (95%)`; hunger `-> peckish (50%)`, `-> hungry (75%)`, `-> starving (95%)`; Canned Food from the page: `used canned_food: hunger 48%`; Water Bottle bought from the dealer and used: `used water_bottle: thirst 60%`. The `notice:` lines did **not** show on screen (owner): notices are log-only. A reload logged `save failed (unload): storage_rejected …` and came back with the last periodic save (`hunger 100% starving, thirst 75% parched`) | runtime-confirmed; on-screen notices missing |
+| L-129 | `vanta-dealer` trade through `vanta-inventory` events (T-602), peds off | `dealer d1 placed`; Shift+5 `give cash x20 from another mod: ok`; buy: `take cash x5 … ok`, `give water_bottle x1 … ok`, `sold 1 water_bottle for 5 cash (stock 5)`; page then showed Cash x15, Water Bottle x1 | runtime-confirmed (one buy) |
+
 ## How to add a row
 
 Copy the native's name, hash and the exact signature string you passed, the arguments and the
