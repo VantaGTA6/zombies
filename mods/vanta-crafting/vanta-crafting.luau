@@ -351,7 +351,17 @@ local answers: { [string]: any } = {} -- request id -> result payload, filled by
 local late: { [string]: any } = {} -- timed-out requests: { op, item, count, at }
 local next_request = 0
 -- A token per load, so an answer to a request made before a reload never matches a new one.
-local LOAD_TOKEN = string.match(tostring({}), "(%x%x%x%x%x%x)$") or "0"
+-- A table address plus, where `os.clock` exists, the process clock in ms (guarded: VISE may not
+-- offer `os`).
+local LOAD_TOKEN = (string.match(tostring({}), "(%x%x%x%x%x%x)$") or "0") .. (function(): string
+	local ok, c = pcall(function()
+		return os.clock()
+	end)
+	if ok and type(c) == "number" and c == c then
+		return string.format("%x", math.floor(c * 1000) % 0x1000000)
+	end
+	return ""
+end)()
 local refunds_out: { [string]: any } = {} -- late-take refunds waiting for their answer
 local restore_requested = false
 local queried = false
