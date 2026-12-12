@@ -12,10 +12,11 @@
 --   3. a give that is never answered is not refunded (a late "ok" would duplicate); a take
 --      answered "ok" after its timeout is given back.
 --
--- Keys (top row, docs/MODDING-NOTES.md §5b: 5 is free; no F-keys):
---   5          at a workbench (within 3 m): next recipe; elsewhere: place a test workbench here
---   Shift+5    at a workbench: remove it; elsewhere: TEST, ask for one set of the selected
---              recipe's inputs
+-- Keys (assigned by the Manager in docs/MODDING-NOTES.md §5b; no F-keys, no Shift: with NumLock
+-- on, Shift turns a numpad key into a navigation key):
+--   NUMPAD1    at a workbench (within 3 m): remove it; elsewhere: place a test workbench here
+--   NUMPAD2    at a workbench (within 2.5 m): next recipe; elsewhere: TEST, ask for one set of
+--              the selected recipe's inputs
 -- No ui_kit page and no vise-menu page (T-402, T-404): prompts and notices only.
 --
 -- Natives: PLAYER::PLAYER_PED_ID and ENTITY::GET_ENTITY_COORDS, inside vise.on_tick, in pcall;
@@ -33,7 +34,8 @@ local CONFIG = {
 	result_timeout = 3.0, -- seconds to wait for each vanta-inventory answer
 	max_benches = 16,
 	remove_range = 3.0,
-	bench_key = 0x35, -- 5
+	bench_key = 0x61, -- NUMPAD1: place / remove a test workbench
+	recipe_key = 0x62, -- NUMPAD2: next recipe at a workbench / TEST inputs elsewhere
 	max_steps_per_tick = 16, -- inventory answers handled in one tick (they are synchronous)
 }
 
@@ -59,7 +61,7 @@ local RECIPES = {
 }
 
 -- Workbenches that always exist: { id = "w1", x = .., y = .., z = .. }. None known yet; place
--- test ones with key 5 and copy their coordinates from the log.
+-- test ones with NUMPAD1 and copy their coordinates from the log.
 local FIXED_BENCHES = {}
 
 ---------------------------------------------------------------------------------------------
@@ -566,13 +568,13 @@ local function place_bench(x: number, y: number, z: number)
 		end
 	end
 	if placed >= CONFIG.max_benches then
-		notify("Too many test workbenches; remove one first (Shift+5 next to it).")
+		notify("Too many test workbenches; remove one first (NUMPAD1 next to it).")
 		return
 	end
 	local b = { id = Model.next_bench_id(benches), x = x, y = y, z = z }
 	table.insert(benches, b)
 	log(string.format("BENCH %s placed at %.2f %.2f %.2f", b.id, x, y, z))
-	notify("Workbench placed here. Press 5 next to it to change the recipe.")
+	notify("Workbench placed here. Press NUMPAD2 next to it to change the recipe.")
 	save_benches()
 end
 
@@ -620,12 +622,12 @@ end
 
 -- Tick ------------------------------------------------------------------------------------------
 
-local function bound(shift: boolean): () -> boolean
-	return function(): boolean
-		return vise.input.just_pressed(CONFIG.bench_key) and (vise.input.is_down("SHIFT") == shift)
-	end
+local function key_bench(): boolean
+	return vise.input.just_pressed(CONFIG.bench_key) == true
 end
-local key_plain, key_shift = bound(false), bound(true)
+local function key_recipe(): boolean
+	return vise.input.just_pressed(CONFIG.recipe_key) == true
+end
 
 local scan_timer = 0.0
 local position_ok = true
@@ -654,8 +656,8 @@ local function step(dt: number)
 	handle_late()
 
 	scan_timer -= dt
-	local plain, shift = key_plain(), key_shift()
-	if scan_timer <= 0 or plain or shift then
+	local bench_pressed, recipe_pressed = key_bench(), key_recipe()
+	if scan_timer <= 0 or bench_pressed or recipe_pressed then
 		scan_timer = CONFIG.scan_interval
 		local x, y, z = player_position()
 		if x == nil then
@@ -679,19 +681,18 @@ local function step(dt: number)
 	local near, near_d = nearest_bench(px, py, pz)
 
 	-- Keys.
-	if plain then
+	if bench_pressed then
+		if near and near_d <= CONFIG.remove_range then
+			remove_bench(near)
+		else
+			place_bench(px, py, pz)
+		end
+		near, near_d = nearest_bench(px, py, pz)
+	elseif recipe_pressed then
 		if near and near_d <= CONFIG.prompt_range then
 			selected = selected % #RECIPES + 1
 			log("recipe " .. RECIPES[selected].id .. " selected")
 			recipe_notice()
-		else
-			place_bench(px, py, pz)
-			near, near_d = nearest_bench(px, py, pz)
-		end
-	elseif shift then
-		if near and near_d <= CONFIG.remove_range then
-			remove_bench(near)
-			near, near_d = nearest_bench(px, py, pz)
 		else
 			local r = RECIPES[selected]
 			for _, inp in r.inputs do

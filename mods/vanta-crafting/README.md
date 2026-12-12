@@ -8,9 +8,9 @@ VISE 0.4.0 · **Task:** T-503
 Data-driven crafting at a workbench, through `vanta-inventory`.
 
 1. **Workbench.** A point with the game's interaction prompt, made with VISE `prompt_helpers`.
-   - No real workbench positions are known yet. Key **5** places a test workbench where you
+   - No real workbench positions are known yet. **NUMPAD1** places a test workbench where you
      stand, and the list is saved. Copy coordinates from the log into `FIXED_BENCHES`.
-2. **Choosing a recipe.** At a workbench, key 5 selects the next recipe and shows it in a notice:
+2. **Choosing a recipe.** At a workbench, **NUMPAD2** selects the next recipe and shows it in a notice:
    *Recipe 2/3: 1 Repair Kit = 3 Scrap Metal, 1 Duct Tape (8s) - you have everything*.
    - The prompt shows the selected recipe: **CRAFT REPAIR KIT (3 SCRAP METAL, 1 DUCT TAPE)**.
    - When something is missing it shows **CRAFT REPAIR KIT - NEED 1 DUCT TAPE** instead, taken
@@ -51,16 +51,18 @@ were requested from S2 for the registry and loot. Until they exist, those recipe
 
 | Key | Action |
 |---|---|
-| 5 | within 2.5 m of a workbench: next recipe; elsewhere: place a test workbench here |
-| Shift+5 | within 3 m of a workbench: remove it; elsewhere: TEST, ask `vanta-inventory` for one set of the selected recipe's inputs |
+| NUMPAD1 | within 3 m of a workbench: remove it; elsewhere: place a test workbench here |
+| NUMPAD2 | within 2.5 m of a workbench: next recipe; elsewhere: TEST, ask `vanta-inventory` for one set of the selected recipe's inputs |
 | the game's interaction button | start the selected recipe |
 
 Key map (`docs/MODDING-NOTES.md` §5b):
-- Top-row 5 is the only digit not taken: `vehicle-access` uses 1, 2, 4, 6, 7, 8 and 9, and
-  `vanta-fuel` uses 3 and 0.
+- The Manager assigned NUMPAD1 and NUMPAD2 because every top-row digit is taken.
+- `super_powers` uses only NUMPAD5 and NUMPAD8.
+- Both keys are configurable: `CONFIG.bench_key`, `CONFIG.recipe_key`.
 - No F-key is used.
-- `vise.input` cannot swallow keys, so the game also sees 5.
-- The Manager adds 5 and Shift+5 to the map.
+- No Shift chord is used: with NumLock on, Windows reports Shift plus a numpad key as a
+  navigation key.
+- `vise.input` cannot swallow keys, so the game also sees them.
 
 Settings: the `CONFIG` table holds the ranges, scan interval, answer timeout, workbench cap and
 key. Recipes are in `RECIPES` and display names in `NAMES`; `Model.validate` checks the recipes at

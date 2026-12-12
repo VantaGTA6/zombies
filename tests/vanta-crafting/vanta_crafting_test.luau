@@ -6,7 +6,8 @@ local vise_mock = require("vise_mock")
 local Prompt = require("prompt_helpers")
 
 local PED = "\1" .. string.rep("\0", 15)
-local KEY = tostring(0x35)
+local KEY_BENCH = tostring(0x61) -- NUMPAD1
+local KEY_RECIPE = tostring(0x62) -- NUMPAD2
 local ALLOWED = { ["PLAYER::PLAYER_PED_ID"] = true, ["ENTITY::GET_ENTITY_COORDS"] = true }
 
 local world: any
@@ -109,21 +110,23 @@ local function has_notice(fragment: string): boolean
 	return false
 end
 
-local function press(shift: boolean?)
-	vise._press(KEY)
-	if shift then
-		vise._press("SHIFT")
-	end
+local function press_bench()
+	vise._press(KEY_BENCH)
+	tick(1)
+end
+
+local function press_recipe()
+	vise._press(KEY_RECIPE)
 	tick(1)
 end
 
 -- Places a bench where the player stands and selects recipe `n` (1 = bandage, 2 = kit,
 -- 3 = makeshift kit).
 local function bench_with(n: number)
-	press()
+	press_bench()
 	tick(1)
 	for _ = 2, n do
-		press()
+		press_recipe()
 	end
 	assert(mod.state().selected == n)
 end
@@ -140,11 +143,11 @@ t.test("loads with no native call and logs ready", function()
 	t.truthy(has_log("[vanta-crafting] ready v" .. mod.VERSION .. " (3 recipes, 0 workbenches"))
 end)
 
-t.test("key 5 places a workbench, shows its prompt and saves it", function()
+t.test("NUMPAD1 places a workbench, shows its prompt and saves it", function()
 	local box = { entries = {} }
 	boot(box)
 	tick(1)
-	press()
+	press_bench()
 	t.truthy(has_log("BENCH t1 placed at 10.00 20.00 5.00"))
 	t.eq(vise.storage.get("benches"), { { id = "t1", x = 10, y = 20, z = 5 } })
 	tick(1)
@@ -155,17 +158,17 @@ t.test("key 5 places a workbench, shows its prompt and saves it", function()
 	t.eq(#mod.benches(), 1)
 end)
 
-t.test("key 5 at the workbench cycles the recipes", function()
+t.test("NUMPAD2 at the workbench cycles the recipes", function()
 	boot()
 	tick(1)
 	bench_with(1)
-	press()
+	press_recipe()
 	t.eq(mod.state().selected, 2)
 	t.truthy(has_notice("Recipe 2/3: 1 Repair Kit = 3 Scrap Metal, 1 Duct Tape (8s) - you have everything"))
 	tick(1)
 	t.eq(Prompt._state.live[mod.prompts.t1].text, "CRAFT REPAIR KIT (3 SCRAP METAL, 1 DUCT TAPE)")
-	press()
-	press()
+	press_recipe()
+	press_recipe()
 	t.eq(mod.state().selected, 1)
 end)
 
@@ -286,15 +289,15 @@ t.test("one craft at a time", function()
 	t.eq(inv.log, { "take cloth x2", "give bandage x2" })
 end)
 
-t.test("Shift+5 at the workbench removes it; elsewhere asks for test inputs", function()
+t.test("NUMPAD1 at the workbench removes it; NUMPAD2 elsewhere asks for test inputs", function()
 	boot()
 	tick(1)
 	bench_with(2)
-	press(true)
+	press_bench()
 	t.eq(#mod.benches(), 0)
 	t.truthy(has_log("BENCH t1 removed"))
 	t.eq(mod.prompts.t1, nil)
-	press(true)
+	press_recipe()
 	t.eq(inv.log, { "give scrap x3", "give duct_tape x1" })
 end)
 
@@ -340,7 +343,7 @@ t.test("only PLAYER_PED_ID and GET_ENTITY_COORDS are called directly", function(
 	tick(1)
 	bench_with(2)
 	craft(8)
-	press(true)
+	press_bench()
 	for _, name in vise.native_calls do
 		t.truthy(ALLOWED[name], "unexpected native " .. name)
 	end
