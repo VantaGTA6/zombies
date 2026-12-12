@@ -255,12 +255,14 @@ end
 -- Static evidence only (T-502 native-evidence card; no ledger row yet):
 --   PLAYER::PLAYER_PED_ID          "->h"
 --   ENTITY::GET_ENTITY_HEALTH      "h->i32"      (0x158C3F087DC97878)
---   ENTITY::GET_ENTITY_MAX_HEALTH  "h,b->i32"    (0x92E8F3C3EA28A89F; p1 false, unread)
---   ENTITY::SET_ENTITY_HEALTH      "h,i32,h,b,b->" (0x742054EA53D89812; ped, health, instigator,
---                                  false, false; an empty instigator as the upstream trainer does)
+--   ENTITY::GET_ENTITY_MAX_HEALTH  "h->i32"      (0x92E8F3C3EA28A89F; 2 cells in VISE 0.4.0's
+--                                  validator, EXACT_CELL_COUNT_NATIVES; "h,b->i32" is refused)
+--   ENTITY::SET_ENTITY_HEALTH      "h,i32,u64,u64,b,b->" (0x742054EA53D89812; ped, health, an
+--                                  empty instigator as two zero u64, false, false: the form of
+--                                  VISE's ViseHelpers.set_entity_health and of S1's health probe)
 -- Ped health is an integer of unknown scale, so the heal is a share of the max read now.
 
-local NO_INSTIGATOR = string.rep("\0", 16) -- an empty 16-byte handle (VISE takes any 16 bytes)
+local ZERO_U64 = "0x0000000000000000" -- each half of the empty instigator handle
 local pending_heal = 0 -- share of max health queued by item events, applied on the tick
 
 local function is_int(v: any): boolean
@@ -277,7 +279,7 @@ local function heal(share: number): (string?, number?, number?, number?)
 	if not ok_h or not is_int(cur) then
 		return "health read failed (" .. tostring(cur) .. ")"
 	end
-	local ok_m, max = pcall(vise.native.call, "ENTITY::GET_ENTITY_MAX_HEALTH", "h,b->i32", ped, false)
+	local ok_m, max = pcall(vise.native.call, "ENTITY::GET_ENTITY_MAX_HEALTH", "h->i32", ped)
 	if not ok_m or not is_int(max) or max <= 0 then
 		return "max health read failed (" .. tostring(max) .. ")"
 	end
@@ -288,8 +290,8 @@ local function heal(share: number): (string?, number?, number?, number?)
 		return nil, cur, cur, max
 	end
 	local target = math.min(max, cur + math.max(1, math.floor(max * share)))
-	local ok_s, err = pcall(vise.native.call, "ENTITY::SET_ENTITY_HEALTH", "h,i32,h,b,b->", ped, target, NO_INSTIGATOR,
-		false, false)
+	local ok_s, err = pcall(vise.native.call, "ENTITY::SET_ENTITY_HEALTH", "h,i32,u64,u64,b,b->", ped, target,
+		ZERO_U64, ZERO_U64, false, false)
 	if not ok_s then
 		return "health set failed (" .. tostring(err) .. ")"
 	end
