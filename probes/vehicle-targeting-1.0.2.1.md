@@ -95,6 +95,9 @@ the outcome is decided by numbers in `vise.log`, not by an impression of the str
 
 ### Result — DOES NOT SUPPORT, hypothesis retired (2026-12-12)
 
+**T-202 retired.** Known limitation: no tested native stops NPC road traffic from a VISE script.
+Blocking traffic at the source is future research, not an open task (owner, 2026-12-12).
+
 One valid run (a first one aborted itself at 37 s after the player moved 13 m, before any
 disable). Player still in all windows, no read failures, both calls returned:
 
