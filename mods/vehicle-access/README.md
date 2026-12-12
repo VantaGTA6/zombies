@@ -151,8 +151,9 @@ Key 1 runs **one** measured run with three fixed windows at the same spot:
 
 **Result (2026-12-12): DOES NOT SUPPORT.** Baseline 19 occupied arrivals in 90 s; 14 in the last
 60 s of the disabled window (effect would have needed ≤ 3.2); 18 after restoring. The owner saw
-traffic keep coming. Hypothesis retired (L-031); key 1 stays in v0.15 only as the record of the
-run and should go in the next code change. Do not run alongside the zombie mod's density controller or the vise-menu population
+traffic keep coming. Hypothesis retired (L-031). **Known limitation:** Vehicle Access cannot stop NPC traffic at the
+source; only removal (keys 7/8) works. Source-level blocking is future research, not an open
+task. Key 1 stays in v0.15 only as the record of the run and should go in the next code change. Do not run alongside the zombie mod's density controller or the vise-menu population
   page.
 
 ## Natives used (v0.15)
