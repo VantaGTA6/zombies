@@ -14,13 +14,26 @@
     { "repo": "mods/lib/vanta_core/inventory.luau", "install": "bin/scripts/lib/vanta_core/inventory.luau" },
     { "repo": "mods/lib/vanta_core/events.luau", "install": "bin/scripts/lib/vanta_core/events.luau" },
     { "repo": "mods/lib/vanta_core/persistence.luau", "install": "bin/scripts/lib/vanta_core/persistence.luau" },
+    { "repo": "mods/lib/vanta_menu.luau", "install": "bin/scripts/lib/vanta_menu.luau" },
+    { "repo": "mods/vanta-inventory/icons/water_bottle.png", "install": "bin/scripts/vanta_icons/water_bottle.png" },
+    { "repo": "mods/vanta-inventory/icons/canned_food.png", "install": "bin/scripts/vanta_icons/canned_food.png" },
+    { "repo": "mods/vanta-inventory/icons/bandage.png", "install": "bin/scripts/vanta_icons/bandage.png" },
+    { "repo": "mods/vanta-inventory/icons/scrap.png", "install": "bin/scripts/vanta_icons/scrap.png" },
+    { "repo": "mods/vanta-inventory/icons/cloth.png", "install": "bin/scripts/vanta_icons/cloth.png" },
+    { "repo": "mods/vanta-inventory/icons/duct_tape.png", "install": "bin/scripts/vanta_icons/duct_tape.png" },
+    { "repo": "mods/vanta-inventory/icons/jerry_can.png", "install": "bin/scripts/vanta_icons/jerry_can.png" },
+    { "repo": "mods/vanta-inventory/icons/repair_kit.png", "install": "bin/scripts/vanta_icons/repair_kit.png" },
+    { "repo": "mods/vanta-inventory/icons/cash.png", "install": "bin/scripts/vanta_icons/cash.png" },
+    { "repo": "mods/vanta-inventory/icons/unknown.png", "install": "bin/scripts/vanta_icons/unknown.png" },
+    { "repo": "mods/vanta-inventory/icons/banner.png", "install": "bin/scripts/vanta_icons/banner.png" },
     { "repo": "probes/vehicle-nearby.luau", "install": "bin/scripts/.disabled/vehicle-nearby.luau" },
     { "repo": "probes/vehicle-traffic-sweep.luau", "install": "bin/scripts/.disabled/vehicle-traffic-sweep.luau" },
-    { "repo": "probes/prop-probe.luau", "install": "bin/scripts/.disabled/prop-probe.luau" }
+    { "repo": "probes/prop-probe.luau", "install": "bin/scripts/.disabled/prop-probe.luau" },
+    { "repo": "probes/overlay-probe.luau", "install": "bin/scripts/.disabled/overlay-probe.luau" }
   ],
   "watch_data": {
     "vehicle-access.json": ["enabled"],
     "super_powers.json": ["enabled", "god_protection"]
   },
-  "log_prefixes": ["[vehicle-access]", "[console] [vehicle-access]", "[vanta-inventory]", "[vanta-survival]", "[vanta-fuel]", "[vanta-dealer]", "[vanta-crafting]", "[vanta-drops]", "[prop-probe]"]
+  "log_prefixes": ["[vehicle-access]", "[console] [vehicle-access]", "[vanta-inventory]", "[vanta-survival]", "[vanta-fuel]", "[vanta-dealer]", "[vanta-crafting]", "[vanta-drops]", "[prop-probe]", "[overlay-probe]"]
 }

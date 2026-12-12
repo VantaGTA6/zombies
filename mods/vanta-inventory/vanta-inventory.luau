@@ -1,41 +1,57 @@
--- Vanta Inventory — v0.3.0
+-- Vanta Inventory — v0.4.0
 -- The inventory owner script (decision: one VISE script owns the inventories and saving; other
 -- mods talk to it through vise.events). First playable loop: search a loot container, take its
 -- items, see them on the inventory page, use one.
 --
--- Keys: none of its own by default (MOD-CONTRACT rule 6: no F-keys). With CONFIG.ui = true the
--- page opens from ui_kit's shared Mods page (F10 / LB+RB); with "menu" from vise-menu (F4 ->
--- Extensions & Custom Menus); with false there is no page. A page row places a test container
--- where the player stands.
+-- Keys: with CONFIG.ui = true / "list" (default) the page opens from ui_kit's shared Mods page
+-- (F10 / LB+RB) and the script binds no key; with "menu_overlay" F6 or pad RB + D-pad up opens a
+-- list menu drawn on the VISE overlay (vanta_menu; needs enable_overlay=true, and without overlay
+-- frames it falls back to the ui_kit list); with "menu" from vise-menu (F4 -> Extensions & Custom
+-- Menus); with false there is no page. A page row places a test container where the player stands.
 -- A container shows the game's interaction prompt within CONFIG.prompt_range.
 --
 -- Natives (see README "Natives used"): PLAYER::PLAYER_PED_ID and ENTITY::GET_ENTITY_COORDS,
--- called directly, inside vise.on_tick, each in pcall. Prompts only through VISE's
--- prompt_helpers, drawing only through VISE's ui_kit (CONFIG.ui = true; "menu" and false use no
--- game UI at all). Ownership logic is vanta_core (D-003).
+-- called directly, inside vise.on_tick, each in pcall; with the overlay menu open and
+-- CONFIG.menu_block_controls, PAD::DISABLE_CONTROL_ACTION on the tick (as VISE's ui_kit_game).
+-- Prompts only through VISE's prompt_helpers; drawing through VISE's ui_kit (true / "list") or
+-- the VISE overlay (vise.ui, "menu_overlay"); "menu" and false draw nothing. Ownership logic is
+-- vanta_core (D-003).
 --
 -- Needs VISE 0.4.0: scripts\lib\vanta_core.luau, scripts\lib\vanta_core\*.luau, and VISE's own
 -- prompt_helpers.luau, plus ui_kit*.luau (+ ui_kit_atlas.png) or menu_bridge.luau for the page,
--- in scripts\lib.
+-- in scripts\lib; for "menu_overlay" scripts\lib\vanta_menu.luau and scripts\vanta_icons\*.png.
 
-local VERSION = "0.3.0"
+local VERSION = "0.4.0"
 local TAG = "[vanta-inventory]"
 
 -- Settings. Risky features: none (the mod only adds prompts and a page).
 local CONFIG = {
-	-- The inventory page: true = ui_kit (F10 -> Mods), "menu" = vise-menu through menu_bridge
-	-- (F4 -> Extensions & Custom Menus; no game UI calls), false = no page and ui_kit is never
-	-- loaded. Containers, prompts, saving and the events API work the same in all three.
+	-- The inventory page: true or "list" = ui_kit (F10 -> Mods), "menu_overlay" = list menu on the
+	-- VISE overlay (T-403; needs enable_overlay=true in vise.ini; to become the default once
+	-- validated in game), "menu" = vise-menu through menu_bridge (F4 -> Extensions & Custom Menus;
+	-- no game UI calls), false = no page and ui_kit is never loaded. Containers, prompts, saving and
+	-- the events API work the same in all of them.
 	ui = true,
 	-- With ui = true, ui_kit is required and ticked only once the player ped has been valid for
 	-- this many seconds in a row (0 = on the first tick with a valid ped). Hypothesis (L-114..118):
 	-- ui_kit's game-UI start-up crashed when it ran at game start, before the session was ready.
+	-- With "menu_overlay", if no overlay frame arrived by then, the ui_kit list starts instead.
 	ui_start_delay = 45,
+	-- Overlay menu (ui = "menu_overlay"). Keys reach the game too; see docs/MODDING-NOTES.md §5b.
+	menu_key = "F6", -- vise.input key name: open or close the menu
+	menu_pad = { "RB", "DPAD_UP" } :: { string }?, -- hold the first, press the second; nil = none
+	-- While the menu is open, disable game actions each tick with PAD::DISABLE_CONTROL_ACTION
+	-- (VISE ui_kit_game's call and list, minus walking and sprinting; vanta_menu.BLOCK_ACTIONS).
+	menu_block_controls = true,
+	menu_scale = 1.0, -- 0.75, 1.0, 1.25 or 1.5 (the Settings submenu changes it for the session)
+	menu_side = "left", -- "left" or "right"
+	icon_dir = "vanta_icons/", -- relative to <scripts>: <item id>.png shown left of item rows
+	banner_image = "vanta_icons/banner.png" :: string?, -- nil = a solid banner
 	slots = 12,
 	max_weight = 25, -- same unit as the item weights below
 	-- Optional direct keys (nil = none; F10 -> Mods -> Vanta Inventory always works). Set one
 	-- only to a key the Manager approves in the key map (docs/MODDING-NOTES.md §5b): keys
-	-- reach the game too, and F-keys are claimed there (F5/F6 belong to vise_trainer).
+	-- reach the game too, and F6 is the overlay menu's key there (menu_key).
 	inventory_key = nil, -- a vise.input key name: open or close the page
 	place_key = nil, -- a vise.input key name: place a test container
 	prompt_range = 2.5, -- metres: the prompt appears
@@ -109,10 +125,19 @@ local function log(message: string)
 end
 
 local core = require("vanta_core")
-local UI: any, Bridge: any = nil, nil
-local ui_mode = "off" -- for the ready line: pending (ui_kit, not started yet), on, menu or off
-if CONFIG.ui == true then
+local UI: any, Bridge: any, Menu: any = nil, nil, nil
+-- For the ready line: pending (ui_kit, not started yet), on, overlay, menu or off.
+local ui_mode = "off"
+if CONFIG.ui == true or CONFIG.ui == "list" then
 	ui_mode = "pending" -- required later, from the tick (start_ui below)
+elseif CONFIG.ui == "menu_overlay" then
+	local ok, m = pcall(require, "vanta_menu")
+	if ok and vise.ui and vise.ui.on_hud then
+		Menu, ui_mode = m, "overlay"
+	else
+		log("overlay menu not available (" .. (if ok then "no vise.ui" else tostring(m)) .. "), using the ui_kit list")
+		ui_mode = "pending"
+	end
 elseif CONFIG.ui == "menu" then
 	local ok, m = pcall(require, "menu_bridge")
 	if ok then
@@ -121,8 +146,9 @@ elseif CONFIG.ui == "menu" then
 		log("menu_bridge not available, no inventory page: " .. tostring(m))
 	end
 elseif CONFIG.ui ~= false then
-	log("CONFIG.ui must be true, false or \"menu\"; no inventory page")
+	log("CONFIG.ui must be true, \"list\", \"menu_overlay\", \"menu\" or false; no inventory page")
 end
+local overlay: any = nil -- the vanta_menu controller, built below the tick helpers
 local prompt_ok, Prompt = pcall(require, "prompt_helpers")
 
 if not prompt_ok then
@@ -989,12 +1015,272 @@ local function restore_all()
 	if UI and menu and UI.is_open and UI.is_open(menu) then
 		menu:close()
 	end
+	if overlay then
+		overlay.open = false
+	end
 	log("restore_all: prompts removed, page closed") -- the vise-menu page is vise-menu's to close
 end
 
 local ui_waited = 0
 
+-- Overlay menu (CONFIG.ui = "menu_overlay", T-403) -----------------------------------------
+-- Input, actions and the control block run on the tick; vise.ui.on_hud (registered at load, as
+-- VISE requires) only draws the state the tick left. Both run under VISE's runtime lock. An error
+-- in a HUD callback makes VISE drop it, so drawing runs in pcall and the error is logged here.
+
+local overlay_checked = false -- the fallback check ran (see ui_start_delay)
+local hud_frames = 0
+local hud_error: string? = nil
+local toast: string? = nil
+local toast_left = 0
+local block_failed = false -- every call refused: no more calls this session
+local block_partial_logged = false
+local last_logged_error: string? = nil
+local menu_bindings: any = nil
+local overlay_settings = {
+	block = CONFIG.menu_block_controls,
+	scale = CONFIG.menu_scale,
+	side = CONFIG.menu_side,
+}
+local SCALES = { "0.75x", "1.00x", "1.25x", "1.50x" }
+local SCALE_VALUES = { 0.75, 1.0, 1.25, 1.5 }
+local SIDES = { "Left", "Right" }
+
+local function item_def(id: string): any
+	return reg:get(id)
+end
+
+-- Destroys `count` units of an item (there is no world item to drop yet).
+local function discard(item_id: string, count: number)
+	local def = item_def(item_id)
+	local name = if def then def.name else item_id
+	local ok, code = player:remove(item_id, count)
+	if not ok then
+		notify("Could not discard " .. name .. " (" .. tostring(code) .. ").")
+		return
+	end
+	log(string.format("discarded %d %s (destroyed; %d left)", count, item_id, player:count(item_id)))
+	notify(string.format("Discarded %d %s.", count, name))
+	emit("vanta_inventory:item_discarded", { inventory = "player", item = item_id, count = count })
+	save_player()
+	broadcast_state("discard")
+end
+
+local function confirm_discard(ctl: any, item_id: string, count: number)
+	local def = item_def(item_id)
+	local name = if def then def.name else item_id
+	local m = Menu.new("INVENTORY", "DISCARD?")
+	m.items = {
+		Menu.info(string.format("Discard %d %s?", count, name), nil, { desc = "Discarded items are destroyed." }),
+		Menu.action("Yes", function(_, c)
+			discard(item_id, count)
+			Menu.pop(c, if player:count(item_id) > 0 then 1 else 2)
+		end, { desc = "Destroy them." }),
+		Menu.action("No", function(_, c)
+			Menu.pop(c)
+		end),
+	}
+	Menu.push(ctl, m)
+	m.index = 3 -- "No" is selected first
+end
+
+local function item_menu(item_id: string): any
+	local def = item_def(item_id)
+	local name = if def then def.name else item_id
+	return Menu.new("INVENTORY", string.upper(name), {
+		build = function()
+			local count = player:count(item_id)
+			local rows = {
+				Menu.info("Carried", "x" .. count),
+				Menu.info("Weight", fmt((if def then def.weight else 0) * count)),
+			}
+			if count == 0 then
+				return rows
+			end
+			if def and def.tag_set.consumable then
+				table.insert(rows, Menu.action("Use", function(_, ctl)
+					consume(item_id)
+					if player:count(item_id) == 0 then
+						Menu.pop(ctl)
+					end
+				end, { id = "use", desc = "Use one. Other mods apply its effect." }))
+			end
+			table.insert(rows, Menu.action("Discard 1", function(_, ctl)
+				confirm_discard(ctl, item_id, 1)
+			end, { id = "discard_1", desc = "Destroy one (asks first)." }))
+			if count > 1 then
+				table.insert(rows, Menu.action("Discard All", function(_, ctl)
+					confirm_discard(ctl, item_id, player:count(item_id))
+				end, { id = "discard_all", desc = "Destroy all " .. count .. " (asks first)." }))
+			end
+			return rows
+		end,
+	})
+end
+
+local function settings_menu(): any
+	local scale_index = table.find(SCALE_VALUES, overlay_settings.scale) or 2
+	return Menu.new("INVENTORY", "SETTINGS", { items = {
+		Menu.checkbox("Block Game Controls", overlay_settings.block, function(_, checked)
+			overlay_settings.block = checked
+		end, { desc = "While this menu is open, disable the game's actions (not walking). For this session." }),
+		Menu.list("Menu Scale", SCALES, scale_index, function(_, i)
+			overlay_settings.scale = SCALE_VALUES[i]
+		end, { desc = "Size of this menu. For this session; the default is CONFIG.menu_scale." }),
+		Menu.list("Menu Side", SIDES, if overlay_settings.side == "right" then 2 else 1, function(_, i)
+			overlay_settings.side = if i == 2 then "right" else "left"
+		end, { desc = "Screen side of this menu. For this session." }),
+	} })
+end
+
+local function build_main(): { any }
+	local rows = {
+		Menu.info("Weight", fmt(player:weight()) .. " / " .. fmt(CONFIG.max_weight), { id = "weight" }),
+		Menu.info("Slots", (CONFIG.slots - player:free_slots()) .. " / " .. CONFIG.slots, { id = "slots" }),
+	}
+	local totals = player:totals()
+	local ids = {}
+	for id in totals do
+		table.insert(ids, id)
+	end
+	table.sort(ids, function(a, b)
+		return (reg:get(a) :: any).name < (reg:get(b) :: any).name
+	end)
+	if #ids == 0 then
+		table.insert(rows, Menu.info("Nothing carried", nil, { id = "empty" }))
+	end
+	for _, id in ids do
+		local def = reg:get(id) :: any
+		table.insert(rows, Menu.submenu(string.format("%s  x%d", def.name, totals[id]), function()
+			return item_menu(id)
+		end, {
+			id = "item:" .. id,
+			right = fmt(def.weight * totals[id]),
+			icon = CONFIG.icon_dir .. id .. ".png",
+			desc = if def.tag_set.consumable then "Use or discard." else "Discard.",
+		}))
+	end
+	table.insert(rows, Menu.action("Place Test Container Here", function()
+		place_container()
+	end, { id = "place", desc = "A test container with roadside loot, where you stand." }))
+	local placed = 0
+	for _, c in containers do
+		if not c.fixed and not c.drop then
+			placed += 1
+		end
+	end
+	if placed > 0 then
+		table.insert(rows, Menu.action("Remove Test Containers", function()
+			remove_placed_containers()
+		end, { id = "remove", desc = placed .. " placed. Drops are left alone." }))
+	end
+	table.insert(rows, Menu.submenu("Settings", settings_menu, { id = "settings", desc = "Menu options." }))
+	return rows
+end
+
+if Menu then
+	overlay = Menu.controller(Menu.new("INVENTORY", "ITEMS", { build = build_main }))
+	menu_bindings = table.clone(Menu.DEFAULT_BINDINGS)
+	menu_bindings.toggle = { CONFIG.menu_key }
+	menu_bindings.toggle_pad = CONFIG.menu_pad
+end
+
+-- Logs an error once until a different one comes (a draw error repeats every frame).
+local function log_changed(prefix: string, err: string)
+	if err ~= last_logged_error then
+		last_logged_error = err
+		log(prefix .. err)
+	end
+end
+
+-- The menu opens only once the overlay has shown frames and the player ped has been valid for
+-- ui_start_delay (the check below): before that it could be invisible, and the control block
+-- would run at game start.
+local function overlay_ready(): boolean
+	return overlay_checked and hud_frames > 0
+end
+
+local function overlay_input(dt: number)
+	for _, action in Menu.read_actions(vise.input, overlay, menu_bindings, dt) do
+		if action == "toggle" and not overlay.open and not overlay_ready() then
+			log("menu not ready yet (waiting for the overlay and a valid player ped)")
+		else
+			Menu.handle(overlay, action)
+		end
+	end
+	if overlay.open then
+		Menu.refresh(Menu.current(overlay)) -- loot taken or items used elsewhere show at once
+		if overlay_settings.block and not block_failed then
+			local done, err = Menu.block_controls(call)
+			if done == 0 then
+				block_failed = true
+				log("DISABLE_CONTROL_ACTION failed, game controls stay live: " .. tostring(err))
+			elseif err and not block_partial_logged then
+				block_partial_logged = true
+				log("DISABLE_CONTROL_ACTION refused for some actions: " .. tostring(err))
+			end
+		end
+	end
+end
+
+local function overlay_tick(dt: number)
+	if hud_error then
+		log_changed("menu draw error: ", hud_error)
+		hud_error = nil
+	end
+	toast_left -= math.clamp(dt, 0, 1)
+	if toast_left <= 0 then
+		toast = nil
+	end
+	-- In its own pcall: an error here must not stop the rest of the tick (prompts, saving).
+	local ok, err = pcall(overlay_input, dt)
+	if not ok then
+		log_changed("menu error: ", tostring(err))
+	end
+end
+
+local function overlay_check(waited: number)
+	overlay_checked = true
+	if hud_frames > 0 then
+		log(string.format("overlay menu ready: %d overlay frames (player ped valid for %.1f s)", hud_frames, waited))
+		return
+	end
+	log("no overlay frames yet (enable_overlay=true in vise.ini?); starting the ui_kit list instead")
+	overlay.open = false
+	start_ui(waited)
+end
+
+local function draw_hud()
+	hud_frames += 1
+	if not overlay.open and toast == nil then
+		return
+	end
+	local ui = vise.ui
+	local vw, vh = ui.viewport_size()
+	if vw <= 0 or vh <= 0 then
+		return
+	end
+	Menu.draw(ui, overlay, vw, vh, {
+		scale = overlay_settings.scale,
+		side = overlay_settings.side,
+		banner_image = CONFIG.banner_image,
+	})
+	if toast then
+		Menu.draw_toast(ui, vw, vh, toast)
+	end
+end
+
+if Menu then
+	vise.ui.on_hud(function()
+		local ok, err = pcall(draw_hud)
+		if not ok and hud_error == nil then
+			hud_error = tostring(err)
+		end
+	end)
+end
+
 local function step(dt: number)
+
 	if #pending_prompt_removals > 0 then
 		local ids = pending_prompt_removals
 		pending_prompt_removals = {}
@@ -1022,15 +1308,22 @@ local function step(dt: number)
 		scan_timer = CONFIG.scan_interval
 		scan()
 	end
-	if ui_mode == "pending" then
+	if ui_mode == "pending" or (ui_mode == "overlay" and not overlay_checked) then
 		if ped_ready then
 			ui_waited += math.max(dt, 0)
 			if ui_waited >= CONFIG.ui_start_delay then
-				start_ui(ui_waited)
+				if ui_mode == "pending" then
+					start_ui(ui_waited)
+				else
+					overlay_check(ui_waited)
+				end
 			end
 		else
 			ui_waited = 0 -- the delay counts from a ped that stays valid
 		end
+	end
+	if ui_mode == "overlay" then
+		overlay_tick(dt)
 	end
 	if CONFIG.place_key and vise.input.just_pressed(CONFIG.place_key) then
 		place_container()
@@ -1079,6 +1372,9 @@ vise.on_tick(function(dt: number)
 				if not shown then
 					report_once("notice", why)
 				end
+			elseif ui_mode == "overlay" then
+				log("notice: " .. text)
+				toast, toast_left = text, 3
 			else
 				log("notice: " .. text)
 				last_notice = text
@@ -1135,6 +1431,10 @@ return setmetatable({
 			return menu -- built late (start_ui)
 		elseif key == "ui_mode" then
 			return ui_mode
+		elseif key == "overlay" then
+			return overlay
+		elseif key == "hud_frames" then
+			return hud_frames
 		end
 		return nil
 	end,
