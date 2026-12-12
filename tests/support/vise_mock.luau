@@ -283,6 +283,7 @@ function mock.add_runtime(vise: any, opts: { [string]: any })
 		table.insert(unload_handlers, fn)
 	end
 
+	local pad_pressed, pad_pressed_next, pad_held = {}, {}, {}
 	vise.input = {
 		just_pressed = function(key: any): boolean
 			return pressed[string.upper(tostring(key))] == true
@@ -290,7 +291,79 @@ function mock.add_runtime(vise: any, opts: { [string]: any })
 		is_down = function(key: any): boolean
 			return pressed[string.upper(tostring(key))] == true
 		end,
+		pad_connected = function(): boolean
+			return true
+		end,
+		pad_just_pressed = function(button: any): boolean
+			return pad_pressed[string.upper(tostring(button))] == true
+		end,
+		pad_is_down = function(button: any): boolean
+			local b = string.upper(tostring(button))
+			return pad_held[b] == true or pad_pressed[b] == true
+		end,
+		pad_axis = function(_: any): number
+			return 0
+		end,
 	}
+
+	-- vise.ui (the overlay): on_hud handlers are kept and run by vise._hud(); draw calls are
+	-- recorded in vise._draws (cleared by each vise._hud). available() follows options.overlay.
+	-- draw_image answers options.images ~= false. Registering outside the load raises, as VISE.
+	local hud_handlers = {}
+	vise._draws = {}
+	vise._loading = true
+	local function recorder(name: string, result: any)
+		return function(...)
+			table.insert(vise._draws, { name, ... })
+			return result
+		end
+	end
+	vise.ui = {
+		available = function(): boolean
+			return opts.overlay == true
+		end,
+		on_hud = function(fn)
+			assert(type(fn) == "function", "vise.ui.on_hud expects a function")
+			assert(vise._loading, "register UI HUD handlers during initialization")
+			table.insert(hud_handlers, fn)
+		end,
+		on_menu = function(fn)
+			assert(vise._loading, "register UI menu handlers during initialization")
+		end,
+		viewport_size = function(): (number, number)
+			if opts.overlay ~= true then
+				return 0, 0
+			end
+			return opts.viewport_w or 1920, opts.viewport_h or 1080
+		end,
+		draw_rect = recorder("draw_rect", nil),
+		draw_rect_outline = recorder("draw_rect_outline", nil),
+		draw_text = recorder("draw_text", nil),
+		draw_line = recorder("draw_line", nil),
+		draw_image = recorder("draw_image", opts.images ~= false),
+		measure_text = function(text: string): (number, number)
+			return #text * 8, 16
+		end,
+	}
+
+	-- Runs the HUD handlers once, as VISE does every rendered frame (an error drops the handler).
+	function vise._hud()
+		table.clear(vise._draws)
+		for i = #hud_handlers, 1, -1 do
+			local ok = pcall(hud_handlers[i])
+			if not ok then
+				table.remove(hud_handlers, i)
+			end
+		end
+	end
+
+	function vise._pad_press(button: string)
+		pad_pressed_next[string.upper(button)] = true
+	end
+
+	function vise._pad_hold(button: string, down: boolean)
+		pad_held[string.upper(button)] = down or nil
+	end
 
 	-- vise.menu (vise-menu's JSON bridge, no natives): sync keeps the last JSON written,
 	-- poll_cmd hands out queued command strings one per call. Tests queue with vise._menu_click.
@@ -388,11 +461,14 @@ function mock.add_runtime(vise: any, opts: { [string]: any })
 	end
 
 	function vise._tick(dt: number?)
+		vise._loading = false
 		pressed, pressed_next = pressed_next, {}
+		pad_pressed, pad_pressed_next = pad_pressed_next, {}
 		for _, fn in tick_handlers do
 			fn(dt or 1 / 60)
 		end
 		pressed = {}
+		pad_pressed = {}
 	end
 
 	function vise._unload(reason: string?)

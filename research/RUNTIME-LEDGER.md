@@ -154,6 +154,27 @@ about 1 s after `drawing with game`; the faulting call went into game code direc
 `ui_kit` / VISE game-UI start-up path (game atlas or game font) run early in the session, not the
 inventory's own logic. Not proven: a cold launch with `ui_kit` active is the reproducing test.
 
+### T-401 owner script and cold launch (2026-12-12)
+
+Install: inventory v0.2.0 from main `c45da33` (ui on), same as L-118. Super Powers was on at the
+start of the run (`god_protection` stored true) and switched off with F2 before step 7. Evidence
+outside git: run `T-401-run-vise-20261212-160427.log` (329 lines, sha256 `2991E92B…62F3B`) and
+`T-401-run-play-20261212-160427.log` (sha256 `4170A2D1…AA81`); cold launch
+`T-401-cold-vise-20261212-161924.log` (127 lines, sha256 `4B9DD37D…DBCF`).
+
+| ID | Behaviour | Result | Level |
+|---|---|---|---|
+| L-119 | T-401 steps 2-7 in the running game (hot-loaded install of L-118): place a test container from the page, loot it through its prompt, search it again, use an item from the page | `container p1 placed at -2035.63 -5665.44 3.16 (loot roadside)`; `container p1 rolled roadside: 4 Canned Food`; `container p1 looted: took 4 Canned Food` (prompt from `prompt_helpers`, pressed); `container p1 searched: empty` twice; `used 1 canned_food (3 left)`; page open/close through F10 (`ui_kit: pause look on/off: ok`). No error lines. Walking out of the prompt range and back is not logged by the script. The game was closed by the owner at 16:04 with no exception (`play.log`: `title: ending (suspended)`) | runtime-confirmed (one run) |
+| L-120 | Cold launch with that install unchanged (the L-114 condition): `ui_kit` starts with the game | launched 16:11:51; `verified=6828`, `loaded=4, failed=0`; `ready v0.2.0 (player: 3 items in 1 slots, 1 containers, ui on, prompts on)`; `ui_kit: drawing with game`, then `game ui atlas: built 2048x1024 from the game's files … in 1103 ms` and `text and buttons now in the game's own font` — the step L-114 never reached; still running without error after 7.5 min. **L-114 did not reproduce** (one launch); its cause stays unknown, and the load-timing reading after L-118 is weakened | runtime-confirmed (one launch) |
+| L-121 | Inventory persistence across a restart (`vise_store`, `.data/vanta-inventory.json`) | before the restart the file held `vc:player = vc1|1=canned_food*3`, `vc:crate:p1 = vc1|` (empty) and container `p1` with its position; after it the ready line read 3 items / 1 container, the page showed Canned Food x3, weight 1.2 / 25, slots 1 / 12 (owner's screenshot, via the Manager), and `container p1 searched: empty` | runtime-confirmed |
+
+### Hypotheses (not run; the Manager opens a task first)
+
+| ID | Behaviour | Result | Level |
+|---|---|---|---|
+| L-122 | `VEHICLE::SET_ALL_VEHICLE_GENERATORS_ACTIVE_IN_AREA` `0x62AF3F33444ECB04` (RVA `0x04A8DE20`, in the installed 0.4.0 profile) as a new cause for source-level traffic blocking (D-007, L-013). Seen in a third-party script with `v3,v3,b,b->`; VISE 0.4.0's own `vise.d.luau` gives `v3,v3,b->` `[MEDIUM] unused_trailing_params`, and its ragetools diff report lists the prototype `(Vector3, Vector3, BOOL, BOOL)` with the `v3,v3,b->` form. Which form is right, the meaning of the bools and whether it affects generators that are already streamed are unknown. Related in the profile: `SET_ALL_VEHICLE_GENERATORS_ACTIVE` `0x775FD3DBC2A69191`, `_SET_ALL_VEHICLE_GENERATORS_ACTIVE_IN_VOLUME` `0x72BB4D8B509D51E6`, `_…_WITHIN_VOLUME` `0x0F2D2B4ABDB00346` | not run | hypothesis (static: signature unresolved) |
+| L-123 | `ENTITY::_GET_ENTITIES_NEAR_POINT` `0xF9ACE1E1A64A83B4` (RVA `0x03C096B0`, in the installed profile) to list entities around a point. No signature in `vise.d.luau`; a VISE re-shard gives `v3,f32,i32,i32->i32` marked `rage.tools listing-guess`; VISE's cookbook mentions it for finding a spawned vehicle | not run | hypothesis (no usable signature) |
+
 ## How to add a row
 
 Copy the native's name, hash and the exact signature string you passed, the arguments and the

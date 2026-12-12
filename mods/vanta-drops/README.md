@@ -85,9 +85,10 @@ drops land as marker prompts.
 ## Prop (CONFIG.prop, off)
 
 A visible object needs evidence that does not exist yet (`management/handoffs/T-601.md`):
-- **No prop model name or hash is known for build 1.0.2.1.** The repository and the VISE bundle
-  document vehicle and ped model hashes only. `CONFIG.prop_model` is `nil`, and the prop stays off
-  while it is.
+- **A sourced object model exists:** `prop_am_laptop_01a` (ScriptHook VI NativeDB, CC BY 4.0;
+  `NOTICE.md`). `mods/lib/vanta_hash.luau` reproduces its hash offline. It is not set here yet:
+  `CONFIG.prop_model` stays `nil`, and the prop stays off, until the probe has created and deleted
+  one in game.
 - `OBJECT::CREATE_OBJECT` returns a `u64`, not a 16-byte handle. Whether that value is an entity
   handle is unknown. The mod turns the prop off if the return is not a handle.
 - The delete form (`buf->` or `h->`) is unknown.

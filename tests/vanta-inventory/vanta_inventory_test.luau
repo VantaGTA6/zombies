@@ -17,7 +17,8 @@ local world: any = { x = 100, y = 200, z = 30, natives_ok = true, calls_at_load 
 -- CONFIG.ui_start_delay is 0 and one zero-length tick runs after the load, so ui_kit is up
 -- (natives called by the load itself are counted in world.calls_at_load first).
 local function boot(box: any?, bus: any?, keep_ui: boolean?, edits: { any }?, real_delay: boolean?)
-	vise = vise_mock.new({ runtime = true, storage_box = box, event_bus = bus })
+	vise = vise_mock.new({ runtime = true, storage_box = box, event_bus = bus, overlay = world.overlay,
+		images = world.images })
 	vise.natives["PLAYER::PLAYER_PED_ID"] = function(sig)
 		assert(sig == "->h", "PLAYER_PED_ID signature")
 		if not world.natives_ok then
@@ -618,7 +619,7 @@ end)
 
 t.test("a wrong CONFIG.ui value is logged and means no page", function()
 	local mod = with_ui('"yes"')
-	t.truthy(has_log("CONFIG.ui must be true, false or \"menu\"; no inventory page"))
+	t.truthy(has_log("CONFIG.ui must be true, \"list\", \"menu_overlay\", \"menu\" or false; no inventory page"))
 	t.truthy(has_log(", ui off, prompts on)"))
 	t.eq(mod.menu, nil)
 	t.eq(mod.bridge_page, nil)
@@ -853,6 +854,342 @@ t.test("drops: remove_container removes only drops, with their prompt and record
 	t.eq(Prompt._state.live[pid], nil, "its prompt is gone on the next tick")
 	t.eq(vise.storage.get("vc:crate:drop_1"), nil, "its record is deleted")
 	t.truthy(has_log("drop drop_1 removed"))
+end)
+
+-- Overlay menu (CONFIG.ui = "menu_overlay", T-403) ---------------------------------------------
+
+local BLOCK = "PAD::DISABLE_CONTROL_ACTION"
+local OVERLAY = { "\tui = true,", "\tui = \"menu_overlay\"," }
+
+-- Loads with the overlay on and the real start delay, runs one HUD frame and 45 s (so the check
+-- at ui_start_delay sees frames and the menu may open). Records DISABLE_CONTROL_ACTION calls.
+local function overlay_boot(bus: any?, edits: { any }?, images: boolean?)
+	world.x, world.y, world.z, world.natives_ok = 100, 200, 30, true
+	world.overlay, world.images = true, images
+	local all = { OVERLAY }
+	for _, e in edits or {} do
+		table.insert(all, e)
+	end
+	local mod = boot(nil, bus, false, all, true)
+	world.overlay, world.images = nil, nil
+	local blocked = {}
+	vise.natives[BLOCK] = function(sig, pad, action, flag)
+		assert(sig == "i32,u32,b->" and pad == 0 and type(action) == "number" and flag == false, "block arguments")
+		table.insert(blocked, action)
+	end
+	vise._hud()
+	seconds(45)
+	return mod, blocked
+end
+
+local function drawn_text(s: string): number
+	local n = 0
+	for _, c in vise._draws do
+		if c[1] == "draw_text" and c[4] == s then
+			n += 1
+		end
+	end
+	return n
+end
+
+local function press(key: string)
+	vise._press(key)
+	tick()
+end
+
+local function current(mod: any): any
+	return mod.overlay.stack[#mod.overlay.stack]
+end
+
+-- Selects the row whose label starts with `prefix` in the current menu, then presses Enter.
+local function choose(mod: any, prefix: string)
+	local m = current(mod)
+	for i, r in m.items do
+		if string.sub(r.label, 1, #prefix) == prefix then
+			m.index = i
+			press("ENTER")
+			return
+		end
+	end
+	error("no row " .. prefix)
+end
+
+t.test("overlay menu: F6 opens it; banner, rows with counts and weights; F6 closes", function()
+	local mod = overlay_boot()
+	t.eq(mod.ui_mode, "overlay")
+	t.truthy(has_log(", ui overlay, prompts on)"), "ready line")
+	t.eq(next(UI._state.registered), nil, "no ui_kit")
+	mod.player:add("canned_food", 3)
+	vise._hud()
+	t.eq(#vise._draws, 0, "closed: nothing drawn")
+	press("F6")
+	t.eq(mod.overlay.open, true)
+	vise._hud()
+	t.eq(drawn_text("INVENTORY"), 1)
+	t.eq(drawn_text("Canned Food  x3"), 1)
+	t.eq(drawn_text("1.2  >"), 1, "weight on the right, with the submenu arrow")
+	t.eq(drawn_text("1.2 / 25.0"), 1, "weight row")
+	local images = {}
+	for _, c in vise._draws do
+		if c[1] == "draw_image" then
+			images[c[2]] = true
+		end
+	end
+	t.truthy(images["vanta_icons/banner.png"] and images["vanta_icons/canned_food.png"])
+	press("F6")
+	t.eq(mod.overlay.open, false)
+end)
+
+t.test("overlay menu: an item submenu uses one; Discard asks, No keeps, Yes destroys and saves", function()
+	local bus = vise_mock.new_event_bus()
+	local mod = overlay_boot(bus)
+	local _, heard = peer(bus, { "vanta_inventory:item_consumed", "vanta_inventory:item_discarded" })
+	mod.player:add("canned_food", 3)
+	mod.player:add("scrap", 2)
+	press("F6")
+	choose(mod, "Canned Food")
+	t.eq(current(mod).subtitle, "CANNED FOOD")
+	choose(mod, "Use")
+	t.eq(mod.player:count("canned_food"), 2)
+	t.eq(heard[1].name, "vanta_inventory:item_consumed")
+	choose(mod, "Discard All")
+	t.eq(current(mod).subtitle, "DISCARD?")
+	t.eq(current(mod).index, 3, "No is selected first")
+	vise._hud()
+	t.eq(drawn_text("Discard 2 Canned Food?"), 1)
+	press("ENTER") -- No
+	t.eq(mod.player:count("canned_food"), 2)
+	t.eq(current(mod).subtitle, "CANNED FOOD")
+	choose(mod, "Discard All")
+	choose(mod, "Yes")
+	t.eq(mod.player:count("canned_food"), 0)
+	t.truthy(has_log("discarded 2 canned_food (destroyed; 0 left)"))
+	t.eq(heard[2].payload, { inventory = "player", item = "canned_food", count = 2 })
+	t.eq(current(mod).subtitle, "ITEMS", "back to the main menu when none are left")
+	choose(mod, "Scrap Metal")
+	choose(mod, "Discard 1")
+	choose(mod, "Yes")
+	t.eq(mod.player:count("scrap"), 1)
+	t.eq(current(mod).subtitle, "SCRAP METAL", "stays on the item while some are left")
+	t.eq(#current(mod).items, 3, "Carried, Weight, Discard 1 (no Use for scrap, no Discard All for 1)")
+	press("BACKSPACE")
+	press("BACKSPACE")
+	t.eq(mod.overlay.open, false, "Backspace at the main menu closes")
+	tick(2)
+	local again = boot(vise._storage_box, nil)
+	t.eq({ again.player:count("canned_food"), again.player:count("scrap") }, { 0, 1 }, "saved")
+end)
+
+t.test("overlay menu: game controls are disabled each tick only while it is open", function()
+	local mod, blocked = overlay_boot()
+	tick(2)
+	t.eq(#blocked, 0, "closed: no call")
+	press("F6")
+	t.eq(#blocked, 37, "vanta_menu.BLOCK_ACTIONS: ui_kit_game's list minus move and sprint")
+	tick()
+	t.eq(#blocked, 74)
+	press("F6")
+	tick()
+	t.eq(#blocked, 74)
+	-- the Settings checkbox turns it off for the session
+	press("F6")
+	choose(mod, "Settings")
+	choose(mod, "Block Game Controls")
+	local n = #blocked
+	tick()
+	t.eq(#blocked, n, "unticked: no calls")
+	local _, none = overlay_boot(nil, { { "menu_block_controls = true,", "menu_block_controls = false," } })
+	press("F6")
+	t.eq(#none, 0, "CONFIG.menu_block_controls = false")
+	for _, name in vise.native_calls do
+		t.truthy(ALLOWED_NATIVES[name] or name == BLOCK, "unexpected native " .. name)
+	end
+end)
+
+t.test("overlay menu: refused block calls: all refused stops them, some refused is logged once", function()
+	overlay_boot()
+	local calls = 0
+	vise.natives[BLOCK] = function()
+		calls += 1
+		error("vise.native.call failed: not_found")
+	end
+	press("F6")
+	tick(3)
+	t.eq(calls, 37, "one tick of tries, then none")
+	t.truthy(has_log("DISABLE_CONTROL_ACTION failed, game controls stay live"))
+	overlay_boot()
+	local done = 0
+	vise.natives[BLOCK] = function(_, _, action)
+		if action == 0x4CF871D0 then
+			error("vise.native.call failed: refused")
+		end
+		done += 1
+	end
+	press("F6")
+	tick(2)
+	t.eq(done, 36 * 3, "the other actions keep being disabled")
+	local n = 0
+	for _, line in vise.logs do
+		if string.find(line, "refused for some actions", 1, true) then
+			n += 1
+		end
+	end
+	t.eq(n, 1)
+end)
+
+t.test("overlay menu: does not open before the overlay check; a menu error does not stop the tick", function()
+	world.x, world.y, world.z, world.natives_ok = 100, 200, 30, true
+	world.overlay = true
+	local mod = boot(nil, nil, false, { OVERLAY, { "place_key = nil,", "place_key = \"F7\"," } }, true)
+	world.overlay = nil
+	vise._hud()
+	press("F6")
+	t.eq(mod.overlay.open, false)
+	t.truthy(has_log("menu not ready yet"))
+	t.eq(#vise.native_calls > 0, true)
+	for _, name in vise.native_calls do
+		t.truthy(name ~= BLOCK, "no control block before the check")
+	end
+	seconds(45)
+	press("F6")
+	t.eq(mod.overlay.open, true)
+	mod.overlay.root.build = function()
+		error("bad rows")
+	end
+	press("F7") -- place_key still works in the same tick
+	t.truthy(has_log("menu error: "))
+	t.eq(#mod.containers(), 1)
+	local n = 0
+	tick(3)
+	for _, line in vise.logs do
+		if string.find(line, "menu error: ", 1, true) then
+			n += 1
+		end
+	end
+	t.eq(n, 1, "logged once while it repeats")
+end)
+
+t.test("overlay menu: pad RB + d-pad up opens it, d-pad and A/B navigate", function()
+	local mod = overlay_boot()
+	mod.player:add("bandage", 2)
+	vise._pad_press("DPAD_UP")
+	tick()
+	t.eq(mod.overlay.open, false, "d-pad up alone does nothing")
+	vise._pad_hold("RB", true)
+	vise._pad_press("DPAD_UP")
+	tick()
+	vise._pad_hold("RB", false)
+	t.eq(mod.overlay.open, true)
+	vise._pad_press("DPAD_DOWN")
+	tick()
+	vise._pad_press("DPAD_DOWN")
+	tick()
+	t.eq(current(mod).items[current(mod).index].label, "Bandage  x2")
+	vise._pad_press("A")
+	tick()
+	t.eq(current(mod).subtitle, "BANDAGE")
+	vise._pad_press("B")
+	tick()
+	vise._pad_press("B")
+	tick()
+	t.eq(mod.overlay.open, false)
+end)
+
+t.test("overlay menu: settings change the scale and side; rows update while open", function()
+	local mod = overlay_boot()
+	press("F6")
+	vise._hud()
+	local x_left
+	for _, c in vise._draws do
+		if c[1] == "draw_rect" then
+			x_left = c[2]
+			break
+		end
+	end
+	choose(mod, "Settings")
+	current(mod).index = 3
+	press("RIGHT") -- Menu Side: Right
+	vise._hud()
+	local x_right
+	for _, c in vise._draws do
+		if c[1] == "draw_rect" then
+			x_right = c[2]
+			break
+		end
+	end
+	t.truthy(x_left < 100 and x_right > 1000, "moved to the right side")
+	press("BACKSPACE")
+	mod.player:add("cloth", 2) -- e.g. looted while the menu is open
+	tick()
+	vise._hud()
+	t.eq(drawn_text("Cloth  x2"), 1)
+end)
+
+t.test("overlay menu: notices show as a toast, open or closed", function()
+	local mod = overlay_boot(nil, { { "place_key = nil,", "place_key = \"F6\"," } })
+	-- F6 is both keys here: it places a container and opens the menu
+	press("F6")
+	tick()
+	vise._hud()
+	t.eq(drawn_text("Test container placed."), 1, "toast")
+	t.truthy(has_log("notice: Test container placed."))
+	t.eq(mod.overlay.open, true)
+	seconds(4)
+	vise._hud()
+	t.eq(drawn_text("Test container placed."), 0, "expired")
+end)
+
+t.test("overlay menu: a draw error is contained and logged from the tick; the HUD keeps drawing", function()
+	local mod = overlay_boot()
+	press("F6")
+	local real = vise.ui.draw_rect
+	vise.ui.draw_rect = function()
+		error("boom")
+	end
+	vise._hud()
+	tick()
+	t.truthy(has_log("menu draw error"))
+	vise._hud()
+	tick()
+	local n = 0
+	for _, line in vise.logs do
+		if string.find(line, "menu draw error", 1, true) then
+			n += 1
+		end
+	end
+	t.eq(n, 1, "a repeating draw error is logged once")
+	vise.ui.draw_rect = real
+	vise._hud()
+	t.eq(drawn_text("INVENTORY"), 1, "the callback was not dropped")
+	t.eq(mod.overlay.open, true)
+end)
+
+t.test("overlay menu: without overlay frames by ui_start_delay, the ui_kit list starts", function()
+	world.x, world.y, world.z, world.natives_ok = 100, 200, 30, true
+	local mod = boot(nil, nil, false, { OVERLAY }, true) -- overlay off: no HUD frames
+	t.eq(mod.ui_mode, "overlay")
+	seconds(45)
+	t.truthy(has_log("no overlay frames yet"))
+	t.eq(mod.ui_mode, "on")
+	t.truthy(UI._state.registered["Vanta Inventory"])
+	press("F6")
+	t.eq(mod.overlay.open, false, "F6 does nothing after the fallback")
+	local ok_mod = overlay_boot()
+	seconds(45)
+	t.truthy(has_log("overlay menu ready: 1 overlay frames"))
+	t.eq(ok_mod.ui_mode, "overlay")
+end)
+
+t.test("overlay menu: restore_all closes it; a failed banner image draws a solid banner", function()
+	local mod = overlay_boot(nil, nil, false)
+	press("F6")
+	vise._hud()
+	t.eq(drawn_text("INVENTORY"), 1)
+	t.eq({ vise._draws[1][1], vise._draws[1][2] }, { "draw_image", "vanta_icons/banner.png" })
+	t.eq(vise._draws[2][1], "draw_rect", "the solid banner after the refused image")
+	vise.events.emit("vise.mods.restore_all", {})
+	tick()
+	t.eq(mod.overlay.open, false)
 end)
 
 return t.finish()

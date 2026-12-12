@@ -7,8 +7,12 @@
 --
 -- What is NOT known (evidence card, management/handoffs/T-601.md), so each is a setting below
 -- that the owner fills from a source, never from a guess:
---   * MODEL: no prop model name or hash is documented for build 1.0.2.1. While MODEL is nil the
---     probe only resolves the natives and logs BLOCKED. Never use a vehicle or ped hash here.
+--   * MODEL_NAME: `prop_am_laptop_01a`, an object model of build 1.0.2.1 listed by ScriptHook VI's
+--     NativeDB (`nativedb/db/1794606036/names/models.tsv`, class object, CC BY 4.0; NOTICE.md).
+--     Its hash is computed in game by `vise.mm3_64` and, when `scripts\lib\vanta_hash.luau` is
+--     deployed, compared with that pure-Luau module, which reproduces the published
+--     0x5541C19936A3746B offline (tests/vanta_hash). No hash is typed here. Never use a vehicle
+--     or ped model here.
 --   * CREATE_OBJECT returns a u64 (VISE gives it as a "0x..." string), not a 16-byte handle;
 --     whether that value is an entity handle is unknown. The existence read-back and the delete
 --     need a handle, so with a non-handle return the probe logs LEAK and asks the owner to look.
@@ -29,7 +33,7 @@
 --   ENTITY::SET_ENTITY_AS_MISSION_ENTITY  h,b,b->        runtime-confirmed on vehicles only (L-014)
 --   OBJECT::DELETE_OBJECT                 buf-> or h->   0x78DD3D9C6CE6EBD9, form unknown (catalogued)
 --
--- Safety: never more than one object; nothing is created unless MODEL is set and CREATE is true;
+-- Safety: never more than one object; nothing is created unless CREATE is true (default false);
 -- each call is written to storage before it runs ("inflight"), so a leftover record on the next
 -- load names the call that took the game down (probes/README.md protocol); on "reload" or
 -- "removed" an object not yet confirmed deleted is deleted once more.
@@ -38,8 +42,8 @@
 -- the owner has recorded the result, changed one setting and deleted that file.
 
 -- Settings (the owner edits these, one variable per launch) -----------------------------------
-local MODEL: string? = nil -- "0x%016X" hash string, or set MODEL_NAME; must come from a source
-local MODEL_NAME: string? = nil -- a prop model name with a source; hashed with vise.mm3_64
+local MODEL: string? = nil -- "0x%016X" hash string; leave nil to use MODEL_NAME
+local MODEL_NAME: string? = "prop_am_laptop_01a" -- sourced object model (see the header)
 local CREATE = false -- false: stop after the model loads; true: create, read back, delete
 local DELETE_FORM = "buf" -- "buf" (16-byte buffer, as VEHICLE::DELETE_VEHICLE) or "h"
 local OFFSET = 3.0 -- metres east (+x) of the player where the object is created
@@ -97,6 +101,15 @@ end
 local model: string? = MODEL
 if model == nil and MODEL_NAME ~= nil then
 	model = vise.mm3_64(MODEL_NAME)
+	-- Cross-check VISE's hash with the offline-tested module, when it is deployed.
+	local ok, Hash = pcall(require, "vanta_hash")
+	if ok and type(Hash) == "table" and type(Hash.mm3_64) == "function" then
+		local mine = (Hash :: any).mm3_64(MODEL_NAME)
+		log(string.format("hash %s: vise.mm3_64 %s, vanta_hash %s (%s)", MODEL_NAME, tostring(model), mine,
+			if mine == model then "same" else "DIFFERENT"))
+	else
+		log("hash " .. MODEL_NAME .. ": vise.mm3_64 " .. tostring(model) .. " (vanta_hash not deployed)")
+	end
 end
 
 local step = 0
