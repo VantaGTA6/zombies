@@ -6,8 +6,9 @@ Phase 1 of the survival stack: make a vehicle findable, enterable and serviceabl
 
 v0.15 (T-201, T-202): unlock on foot through the nearby-vehicle list, legacy
 `GET_CLOSEST_VEHICLE` search removed, automatic removal OFF at every load, and key 1 turned into
-a timed, self-measuring road-population test. Nothing new in v0.15 has run in game yet; the
-procedures are "Reproducing the unlock test (v0.15)" and "Road-population test" below.
+a timed, self-measuring road-population test. Run in game on 2026-12-12 (ledger L-028 to L-031):
+on-foot unlock, repeat unlock and on-foot damage/repair work; the road-population disable did
+**not** stop traffic and that hypothesis is retired.
 
 > **Status:** the mod moved past this README's original design twice. Traffic clearing turned
 > out to remove the very vehicles it was meant to unlock, and the "nearest car" search turned
@@ -22,7 +23,7 @@ Key space is shared with `super_powers.luau`. A key can only belong to one scrip
 
 | Key | Action |
 |---|---|
-| **1** | road-population test (T-202): one timed baseline / disabled / restored run; 1 again aborts and restores |
+| **1** | road-population test (T-202) — **retired** after DOES NOT SUPPORT (L-031); do not run again without new evidence |
 | **2** | read-only nearby vehicle classification (ignored during the road test) |
 | **4** | unlock: the car you are entering (≤ 4 m), otherwise the nearest vehicle on foot (≤ 6 m); repeatable |
 | **6** | repair your car, or the nearest one on foot (≤ 6 m) |
@@ -78,8 +79,10 @@ The procedure T-201 runs once and later VISE upgrades re-run. Results go to the 
    getting into) a vehicle`, `UNLOCK SETTER ERROR`.
 7. Copy `vise.log` right away; it is overwritten at the next launch.
 
-Last confirmed: 2026-12-12 on v0.14.9, **VISE 0.4.0** (ledger L-019: `distance=1.60m`, door
-opened, owner-observed). Earlier: 2026-12-11 on v0.14.5, VISE 0.3.2.
+Last confirmed: 2026-12-12 on **v0.15.0**, VISE 0.4.0: on foot, two parked cars, `distance=1.76m`
+and `1.98m`, `lock_status 7 -> 1`, doors opened and the cars could be entered, repeat works
+(L-028, L-029). The entering path (step 4) was last run on v0.14.9 (L-019) and not repeated on
+v0.15. Earlier: 2026-12-11 on v0.14.5, VISE 0.3.2.
 
 ## Status on VISE 0.4.0 (T-104, 2026-12-12)
 
@@ -144,7 +147,12 @@ Key 1 runs **one** measured run with three fixed windows at the same spot:
   disabled window; the list was never seen above 16 entries, so a saturated list undercounts;
   whether a handle can be reused by a new entity is unknown.
 - If the verdict is DOES NOT SUPPORT, the hypothesis is retired (`failure-reproduced`), not
-  tuned. Do not run alongside the zombie mod's density controller or the vise-menu population
+  tuned.
+
+**Result (2026-12-12): DOES NOT SUPPORT.** Baseline 19 occupied arrivals in 90 s; 14 in the last
+60 s of the disabled window (effect would have needed ≤ 3.2); 18 after restoring. The owner saw
+traffic keep coming. Hypothesis retired (L-031); key 1 stays in v0.15 only as the record of the
+run and should go in the next code change. Do not run alongside the zombie mod's density controller or the vise-menu population
   page.
 
 ## Natives used (v0.15)
@@ -154,15 +162,15 @@ Key 1 runs **one** measured run with three fixed windows at the same spot:
 | `PLAYER::PLAYER_PED_ID`, `ENTITY::GET_ENTITY_COORDS`, `ENTITY::DOES_ENTITY_EXIST`, `ENTITY::IS_ENTITY_A_VEHICLE` | `->h`, `h,b->v3`, `h->b`, `h->b` | used by every row below | runtime-confirmed (as part of those paths) |
 | `PED::GET_VEHICLE_PED_IS_USING` | `h,b->h` | L-005 | runtime-confirmed |
 | `PED::GET_VEHICLE_PED_IS_ENTERING` | `h,b->h` (`false`) | L-003, L-019 | runtime-confirmed (entry context) |
-| `PED::GET_PED_NEARBY_VEHICLES` | `h,buf->` | L-006, L-018 | runtime-confirmed (enumeration); on-foot unlock use: hypothesis (L-026) |
-| `VEHICLE::SET_VEHICLE_DOORS_LOCKED` | `h,i32->` (`1`) | L-004, L-019 | runtime-confirmed (vehicle being entered) |
-| `VEHICLE::GET_VEHICLE_DOOR_LOCK_STATUS` | `h->i32` | L-025 | **static only, first use in v0.15** |
+| `PED::GET_PED_NEARBY_VEHICLES` | `h,buf->` | L-006, L-018, L-029 | runtime-confirmed (enumeration and on-foot targeting) |
+| `VEHICLE::SET_VEHICLE_DOORS_LOCKED` | `h,i32->` (`1`) | L-004, L-019, L-029 | runtime-confirmed (vehicle being entered; parked car on foot) |
+| `VEHICLE::GET_VEHICLE_DOOR_LOCK_STATUS` | `h->i32` | L-025, L-028 | runtime-confirmed: locked parked car `7`, after unlock `1`; other values unknown |
 | `VEHICLE::SET/GET_VEHICLE_ENGINE_HEALTH`, `SET/GET_VEHICLE_BODY_HEALTH` | `h,f32->`, `h->f32` | L-007, L-020, L-021 | runtime-confirmed; read-back deviation open (T-205) |
 | `VEHICLE::SET_VEHICLE_TYRE_BURST`, `SET_VEHICLE_TYRE_FIXED`, `SET_VEHICLE_FIXED` | `h,i32,b,f32->`, `h,i32->`, `h->` | L-010, L-009, L-021 | runtime-confirmed |
 | `VEHICLE::GET_VEHICLE_NUM_OF_BROKEN_OFF_PARTS`, `_IS_VEHICLE_ANY_TYRE_BURST` | `h->i32`, `h->b` | L-020, L-021 | runtime-confirmed (read) |
 | density setters (general, random, roads `0x48E24B3273B0167D`, parked) | `f32->` | L-011 | runtime-confirmed; does not stop spawning |
 | sweep chain: `IS_PED_A_PLAYER`, `GET_ENTITY_POPULATION_TYPE`, `GET_ENTITY_MODEL`, `IS_THIS_MODEL_A_TRAIN`, `GET_VEHICLE_CLASS`, `GET_PED_IN_VEHICLE_SEAT`, `GET_VEHICLE_MODEL_NUMBER_OF_SEATS`, `SET_ENTITY_AS_MISSION_ENTITY`, `DELETE_VEHICLE` | see code | L-014, L-022, L-023 | runtime-confirmed (removal) |
-| `POPULATION::DISABLE_AMBIENT_ROAD_POPULATION` / `ENABLE_AMBIENT_ROAD_POPULATION` | `b,b->` (`true,false`) / `->` | L-013, L-027 | hypothesis (T-202) |
+| `POPULATION::DISABLE_AMBIENT_ROAD_POPULATION` / `ENABLE_AMBIENT_ROAD_POPULATION` | `b,b->` (`true,false`) / `->` | L-013, L-027, L-031 | failure-reproduced: calls return, traffic continues; retired |
 
 ## What is signed, what is measured
 
@@ -230,8 +238,13 @@ on VISE 0.3.2; L-017 to L-024 re-confirm the ones this mod depends on, on VISE 0
 - Which tyre index `SET_VEHICLE_TYRE_BURST` maps to which corner. `0` bursts a tyre; the corner
   is unverified.
 - Whether road-population disable works globally and can be restored across script contexts.
-- Proximity-only unlock and repeat unlock: built in v0.15, not run (L-026). Wider
-  traffic-filter regression tests remain pending.
+- The entering path of key 4 on v0.15 (unchanged code, not re-run), unlock on trucks, bikes or
+  occupied cars, and whether the unlocked car needs a hotwire to drive away. Wider traffic-filter
+  regression tests remain pending.
+- How to stop NPC road traffic at the source: frame multipliers (L-011), the random density cap
+  (L-012) and the road-population disable (L-031) all failed from this script context.
+- Improvement noted, not built: the Vanta Console page is hard to read and truncates long lines
+  (L-112).
 - What the values of `GET_VEHICLE_DOOR_LOCK_STATUS` mean on this build (L-025).
 - Whether a handle in the nearby list can be reused by a newly created entity (matters for the
   road test's arrival count).

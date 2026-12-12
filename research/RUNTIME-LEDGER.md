@@ -97,6 +97,31 @@ Static evidence for the profile entries: the installed VISE 0.4.0 profile `nativ
 | L-026 | On-foot unlock: nearest vehicle from `GET_PED_NEARBY_VEHICLES` (L-006) within 6 m, then `SET_VEHICLE_DOORS_LOCKED(h, 1)` (L-004) | — | key 4 next to a locked parked car without entering; repeat in the same load | each half is runtime-confirmed separately; together never run | hypothesis |
 | L-027 | Road-population controlled run: `DISABLE_AMBIENT_ROAD_POPULATION(true, false)` / `ENABLE_AMBIENT_ROAD_POPULATION()` (L-013) | `b,b->` / `->` | key 1: baseline 90 s, disabled 150 s, restored 90 s at one spot; occupied arrivals in the nearby list as spawn proxy; decision rule in the probes log, fixed before the run | signatures static only (VISE re-shards `corroborated`; argument names from VISE re-deep docs); the vise-menu ships a "Disable Road Population" toggle calling it with `(true, true)` | hypothesis |
 
+## Vehicle Access v0.15 in game (T-201, T-202, 2026-12-12)
+
+Environment: build `1.0.2.1`, larp `1.3.1`, VISE `0.4.0`, `vehicle-access.luau` v0.15.0 deployed
+from `436fd6e`, offline story mode; keys pressed by the owner. Source: `vise.log` of that session
+(161 lines at copy time, sha256 `915BE0E3B1191A730F6F29FA9118B0B13FD652B1E94984E1FAE79B53195C5378`;
+kept outside git). Boot identical to L-017 (`verified=6828, skipped=1`, `loaded=4, failed=0`),
+`ready v0.15.0 | automatic removal OFF at load`.
+
+Test state: vise-menu noclip toggled before the first road run; that run aborted itself at 37 s
+(`player moved 13.0 m`) before any disable call, so nothing was changed. The unlock and condition
+checks were then made, then `super_powers: Powers ON` (log 116) **just before the valid road run**:
+powers and possibly godmode were on during it. Automatic removal and overrides were off (forced).
+
+| ID | Re-confirms / resolves | Check | Log excerpt | Result | Level |
+|---|---|---|---|---|---|
+| L-028 | L-025 | `GET_VEHICLE_DOOR_LOCK_STATUS h->i32` before / 0.25 s after `SET_VEHICLE_DOORS_LOCKED(h,1)` on two locked parked cars | `UNLOCK TARGET … lock_status=7` → `UNLOCK READBACK … lock_status 7 -> 1` (twice) | the getter works; locked parked cars read `7`, after the setter `1`. Only these two values seen; meaning of others unknown | runtime-confirmed (read-back of value 1) |
+| L-029 | L-026 | key 4 on foot, no entry, two different cars | `source=nearest distance=1.76m`, `count=1`; `distance=1.98m`, `count=2` | owner: both doors opened and the car could be entered normally; repeat unlock works | runtime-confirmed (2 cars, parked) |
+| L-030 | L-020, L-021 | keys 9 then 6 on foot | `Damaged the nearest car (1.6 m) \| engine 0.50 \| body 0.88 \| … a tyre is burst`; `Repaired the nearest car (1.6 m) \| engine 1.00 \| body 1.00 \| … tyres ok` | on-foot targeting works; same 0.50/0.88 read-back as L-020 (T-205) | runtime-confirmed (targeting) |
+| L-031 | L-013, L-027 | key 1 road run, player still (`moved_max=0.0m` in all three windows), `failed=0` | baseline 90 s: `new=44 occupied=19`; disabled 150 s: `new=107 occupied=27 last60s_occupied=14`; restored 90 s: `new=65 occupied=18`; `DISABLE returned`, `ENABLE returned`; `ROAD VERDICT DOES NOT SUPPORT baseline=19 disabled_last60s=14 (expected 12.7, effect if <= 3.2)` | `DISABLE_AMBIENT_ROAD_POPULATION(true,false)` called from the VISE script thread did not reduce occupied arrivals; the owner saw traffic keep appearing. Occupied arrivals per 15 s while disabled: 8,2,1,0,2,0,0,1,5,8 (a dip mid-window, then back up); the pre-registered rule decides. Hypothesis **retired**; no variants without new technical evidence | failure-reproduced |
+
+| ID | Behaviour | Result | Level |
+|---|---|---|---|
+| L-112 | Vanta Console page (vise-menu, Insert) | opens and shows the lines; owner: hard to read, long lines truncated (resolves the on-screen part of L-109). Improvement noted, not implemented | runtime-confirmed (owner) |
+| L-113 | Script tick rate, second 0.4.0 session | `WARN script ticks below configured tick_hz`: 27.4, 26.0, 24.6 Hz in the first 30 s, none after | runtime-observed |
+
 ## How to add a row
 
 Copy the native's name, hash and the exact signature string you passed, the arguments and the

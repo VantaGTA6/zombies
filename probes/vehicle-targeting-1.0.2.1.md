@@ -92,3 +92,23 @@ the outcome is decided by numbers in `vise.log`, not by an impression of the str
 - **Offline check, not evidence:** the script ran under `luau` 0.750 against a mock `vise` with
   simulated traffic: effect → SUPPORTS, no effect → DOES NOT SUPPORT, move/abort/reload/
   restore_all all restore and gate a rerun as intended.
+
+### Result — DOES NOT SUPPORT, hypothesis retired (2026-12-12)
+
+One valid run (a first one aborted itself at 37 s after the player moved 13 m, before any
+disable). Player still in all windows, no read failures, both calls returned:
+
+| Window | Samples | New | Occupied | Occupied, last 60 s |
+|---|---|---|---|---|
+| baseline 90 s | 88 | 44 | 19 | 7 |
+| disabled 150 s | 147 | 107 | 27 | **14** |
+| restored 90 s | 88 | 65 | 18 | 10 |
+
+`ROAD VERDICT DOES NOT SUPPORT baseline=19 disabled_last60s=14 (expected 12.7, effect if <= 3.2)`.
+The owner saw traffic keep appearing. Super Powers was switched on just before the run (possible
+godmode); not a plausible cause of more traffic, but recorded. Ledger L-031:
+`failure-reproduced`. With L-011 (frame multipliers) and L-012 (random density cap), every
+source-level lever tested so far has failed to stop road traffic from this script context. Per
+the protocol: no variants (`true,true`, other thread, longer window, `_CLEAR_AMBIENT_ROAD_POPULATION`)
+without a new documented technical cause, for example evidence of which script thread the flag
+binds to.
