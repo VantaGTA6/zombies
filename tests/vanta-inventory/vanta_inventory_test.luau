@@ -5,6 +5,7 @@ local t = require("testkit")
 local vise_mock = require("vise_mock")
 local UI = require("ui_kit")
 local Prompt = require("prompt_helpers")
+local MenuBridge = require("menu_bridge")
 
 local PED = "\1" .. string.rep("\0", 15)
 local ALLOWED_NATIVES = { ["PLAYER::PLAYER_PED_ID"] = true, ["ENTITY::GET_ENTITY_COORDS"] = true }
@@ -13,7 +14,7 @@ local world = { x = 100, y = 200, z = 30, natives_ok = true }
 
 -- Starts the script in a fresh VM. `box` keeps the storage file between loads (a reload);
 -- `bus` is the cross-script event bus shared with `peer` scripts.
-local function boot(box: any?, bus: any?, keep_ui: boolean?)
+local function boot(box: any?, bus: any?, keep_ui: boolean?, edits: { any }?)
 	vise = vise_mock.new({ runtime = true, storage_box = box, event_bus = bus })
 	vise.natives["PLAYER::PLAYER_PED_ID"] = function(sig)
 		assert(sig == "->h", "PLAYER_PED_ID signature")
@@ -30,7 +31,8 @@ local function boot(box: any?, bus: any?, keep_ui: boolean?)
 		UI._reset()
 	end
 	Prompt._reset()
-	local mod = load_mod_script("vanta-inventory")
+	MenuBridge._reset()
+	local mod = load_mod_script("vanta-inventory", edits)
 	return mod, vise
 end
 
@@ -518,6 +520,93 @@ t.test("an optional place key places a container from the tick", function()
 	tick()
 	t.eq(#mod.containers(), 1)
 	t.eq(#UI._state.bindings, 0, "the page key is separate and still unset")
+end)
+
+-- CONFIG.ui (T-402) ------------------------------------------------------------------------
+
+local function with_ui(value: string)
+	world.x, world.y, world.z, world.natives_ok = 100, 200, 30, true
+	return boot(nil, nil, false, { { "\tui = true,", "\tui = " .. value .. "," } })
+end
+
+t.test("ui = false: no ui_kit at all, and the rest of the mod works", function()
+	local bus = vise_mock.new_event_bus()
+	world.x, world.y, world.z, world.natives_ok = 100, 200, 30, true
+	local mod = boot(nil, bus, false, { { "\tui = true,", "\tui = false," }, { "place_key = nil,", "place_key = \"F6\"," } })
+	t.truthy(has_log("[vanta-inventory] ready v" .. mod.VERSION), "ready")
+	t.truthy(has_log(", ui off, prompts on)"), "ready line says ui off")
+	t.eq(mod.menu, nil)
+	t.eq(mod.bridge_page, nil)
+	t.eq(next(UI._state.registered), nil, "nothing registered with ui_kit")
+	vise._press("F6")
+	tick(3)
+	t.eq(UI._state.ticks, 0, "UI.tick never runs")
+	t.eq(#mod.containers(), 1, "placing still works (optional key)")
+	t.truthy(has_log("notice: Test container placed."), "notices go to the log")
+	Prompt._press(mod.prompts.p1)
+	tick()
+	t.falsy(mod.player:is_empty(), "looting still works")
+	t.eq(type(vise.storage.get("vc:player")), "string", "saving still works")
+	local other, heard = peer(bus, { "vanta_inventory:state" })
+	other.events.emit("vanta_inventory:query")
+	t.eq(heard[1].payload.reason, "query", "events still work")
+	t.eq(#UI._state.notices, 0)
+end)
+
+t.test("ui = \"menu\": a vise-menu page through menu_bridge, no ui_kit", function()
+	local mod = with_ui('"menu"')
+	t.truthy(has_log(", ui menu, prompts on)"))
+	t.eq(next(UI._state.registered), nil)
+	tick()
+	t.eq(UI._state.ticks, 0)
+	t.eq(mod.bridge_page:_labels(), {
+		"Nothing yet.",
+		"Weight 0.0 / 25.0   Slots 0 / 12",
+		"Water Bottle x0  0.0",
+		"Canned Food x0  0.0",
+		"Bandage x0  0.0",
+		"Scrap Metal x0  0.0",
+		"Place Test Container Here",
+		"Remove Test Containers",
+	})
+	t.truthy(string.find(vise._menu_json, '"title":"Vanta Inventory"', 1, true), "synced to vise-menu")
+	local syncs = vise._menu_syncs
+	tick(3)
+	t.eq(vise._menu_syncs, syncs, "no sync while nothing changed")
+
+	vise._menu_click("vanta_inventory", "place_container")
+	tick() -- the click runs in the tick, then the prompt shows on the next scan
+	t.eq(#mod.containers(), 1)
+	t.eq(mod.bridge_page:_labels()[1], "Test container placed.")
+	tick()
+	Prompt._press(mod.prompts.p1)
+	tick()
+	local water = mod.player:count("water_bottle")
+	mod.player:add("water_bottle", 1)
+	vise._menu_click("vanta_inventory", "item.water_bottle")
+	tick()
+	t.eq(mod.player:count("water_bottle"), water)
+	t.eq(mod.bridge_page:_labels()[1], "Used Water Bottle.")
+	t.eq(mod.bridge_page:_labels()[3], string.format("Water Bottle x%d  %.1f", water, water * 0.5))
+	t.truthy(vise._menu_syncs > syncs)
+
+	vise._menu_click("vanta_inventory", "item.scrap")
+	tick()
+	t.eq(mod.bridge_page:_labels()[1], "Scrap Metal can't be used.")
+	vise._menu_click("vanta_inventory", "remove_containers")
+	tick()
+	t.eq(#mod.containers(), 0)
+	for _, name in vise.native_calls do
+		t.truthy(ALLOWED_NATIVES[name], "unexpected native " .. name)
+	end
+end)
+
+t.test("a wrong CONFIG.ui value is logged and means no page", function()
+	local mod = with_ui('"yes"')
+	t.truthy(has_log("CONFIG.ui must be true, false or \"menu\"; no inventory page"))
+	t.truthy(has_log(", ui off, prompts on)"))
+	t.eq(mod.menu, nil)
+	t.eq(mod.bridge_page, nil)
 end)
 
 return t.finish()
