@@ -188,7 +188,8 @@ What the 0.4.0 installers do (static, from source):
 | `vise.ini` | kept (`Install-VISE.cmd:976-993`) | kept unless `--force-config` |
 | `plugins/vise-menu-settings.json`, `plugins/vise-mnk.ini` | kept (`:100-103`) | kept |
 | our scripts in `scripts/`, `scripts/.data`, `.disabled`, `scripts/lib/vanta_console.luau` | untouched (not in bundle) | untouched |
-| bundled `scripts/lib/*`, `scripts/examples/*`, `profiles/*`, `plugins/*.asi`, DLLs, `tools/` | overwritten (`:995-1003`) | overwritten |
+| bundled `scripts/**/*.luau`, `profiles/*.json`, `plugins/*.asi`, DLLs, `vise-bundle.json` | overwritten (`:995-1003`) | overwritten |
+| `scripts/lib/ui_kit_atlas.png`, `scripts/examples/ui_kit_examples/*.png`, `plugins/.disabled/hello.asi`, `tools/vise-manage.*` | copied | **skipped** — allowlist `_is_installable_vise_file` (`scripts/vise-manage.py:1623-1643`) takes only `*.luau`, `*.asi`, profile `*.json`, DLLs; found in the T-103 dry run, corrected here |
 | `plugins/hello.asi` | **removed** when `plugins/.disabled/hello.asi` lands (`:1004-1020`) | **kept** (doctor only warns) |
 | `scripts/vise_trainer.luau` (active copy, unmodified example) | **removed** (same block) | **kept** |
 | `profiles/natives.example.json` | **kept** — not cleaned | kept |
@@ -219,7 +220,10 @@ What the 0.4.0 installers do (static, from source):
    vs `1911`). Check that no file of ours is listed.
 4. Install: the same command without `--dry-run`. Keep the JSON summary.
 5. Clean-up by hand (what `vise-manage` does not do): delete `bin\plugins\hello.asi`,
-   `bin\scripts\vise_trainer.luau` and `bin\profiles\natives.example.json` (all in the backup).
+   `bin\scripts\vise_trainer.luau` and `bin\profiles\natives.example.json` (all in the backup);
+   copy the files its allowlist skips from the verified bundle: `scripts\lib\ui_kit_atlas.png`
+   (without it `ui_kit` has no atlas), `scripts\examples\ui_kit_examples\*.png`,
+   `plugins\.disabled\hello.asi`, `tools\vise-manage.*`.
 6. Fix the console drift: deploy the committed `mods/lib/vanta_console.luau` and
    `mods/vehicle-access/vehicle-access.luau`; record commit and sha256.
 7. `python -I tools/runtime_check.py`: expect VISE 0.4.0, `limit 262144 bytes (default…)`, the
