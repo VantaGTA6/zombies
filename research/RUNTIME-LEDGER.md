@@ -86,6 +86,17 @@ before the second key-2 preview (115-118).
 | L-110 | vise-menu on 0.4.0 | `vise-menu loaded (live D3D11 overlay active; press F4 or Insert)`; owner opened it with both, prefers Insert | runtime-confirmed |
 | L-111 | VISE pause-row diagnostic | `[WARN] our rows went into 0 sources of the pause list since the last attach` (6×); VISE's own game-UI pause rows, not a Vanta feature | runtime-observed, not ours |
 
+## Designed in Vehicle Access v0.15, not run yet (T-201, T-202)
+
+Static evidence for the profile entries: the installed VISE 0.4.0 profile `natives.1.0.2.1.json`
+(same bytes as the verified bundle). The run procedures are in `mods/vehicle-access/README.md`.
+
+| ID | Native / behaviour | Signature | Planned context | Evidence so far | Level |
+|---|---|---|---|---|---|
+| L-025 | `VEHICLE::GET_VEHICLE_DOOR_LOCK_STATUS` (`0xB0DB962C379802EB`, RVA `0x04A86480`) | `h->i32` | key 4: read before and 0.25 s after `SET_VEHICLE_DOORS_LOCKED(h, 1)`; raw value logged | in the profile; VISE v0.4.0 upstream docs list it as disasm-verified `h->i32` (`natives-verified-1.0.2.1.md`, re-deep vehicle-physics-controls). Value meanings unknown | static |
+| L-026 | On-foot unlock: nearest vehicle from `GET_PED_NEARBY_VEHICLES` (L-006) within 6 m, then `SET_VEHICLE_DOORS_LOCKED(h, 1)` (L-004) | — | key 4 next to a locked parked car without entering; repeat in the same load | each half is runtime-confirmed separately; together never run | hypothesis |
+| L-027 | Road-population controlled run: `DISABLE_AMBIENT_ROAD_POPULATION(true, false)` / `ENABLE_AMBIENT_ROAD_POPULATION()` (L-013) | `b,b->` / `->` | key 1: baseline 90 s, disabled 150 s, restored 90 s at one spot; occupied arrivals in the nearby list as spawn proxy; decision rule in the probes log, fixed before the run | signatures static only (VISE re-shards `corroborated`; argument names from VISE re-deep docs); the vise-menu ships a "Disable Road Population" toggle calling it with `(true, true)` | hypothesis |
+
 ## How to add a row
 
 Copy the native's name, hash and the exact signature string you passed, the arguments and the

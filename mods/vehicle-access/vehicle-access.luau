@@ -1,44 +1,48 @@
--- Vanta Vehicle Access - phase 1 of the survival stack.
+-- Vanta Vehicle Access v0.15 - phase 1 of the survival stack.
 --
--- 7  toggle the traffic-density system
--- Vehicle access experiment uses top-row 4; NUMPAD8 remains Super Powers only
--- 9  damage that car (engine, body, one tyre) to test the maintenance loop
--- 6  repair it
--- 4  one-shot unlock of the vehicle being entered (within 4 m)
--- NUMPAD5 remains Super Powers only
+-- Top-row digits only. NUMPAD5/NUMPAD8, SPACE and F2 belong to super_powers.luau, F4/Insert to
+-- vise-menu, F10 to the ui_kit Mods page (key map: docs/MODDING-NOTES.md).
 --
--- Feedback is a game notice toast. The VISE overlay draw_text path renders
+--   4  unlock: the car you are entering (within 4 m), otherwise the nearest vehicle within 6 m
+--   9  damage your car, or the nearest one on foot (engine, body, one tyre)
+--   6  repair it
+--   2  read-only classification of nearby NPC vehicles
+--   8  remove ONE eligible occupied NPC vehicle (nearest, 3-45 m)
+--   7  traffic suppression: frame density overrides + automatic removal. OFF at every load.
+--   1  road-population test (T-202): one timed baseline / disabled / restored run
+--
+-- Feedback is a game notice toast plus vise.log. The VISE overlay draw_text path renders
 -- nothing on this install, so it is not used.
 --
--- Measured on build 1.0.2.1: vehicle health is normalised 0..1, and a setter only
--- lands on the next tick. Reading back in the same tick returns the previous value,
--- which is why every write below is followed by a deferred read.
+-- Measured on build 1.0.2.1: vehicle health is normalised 0..1, and a setter only lands on the
+-- next tick. Reading back in the same tick returns the previous value, which is why every write
+-- below is followed by a deferred read.
 
-local VERSION = "0.14.9"
-
-local DEFAULT_DENSITY = 0.0
-local DEFAULT_PED_DENSITY = 0.2
-local DEFAULT_LOCK = 1
+local VERSION = "0.15.0"
 
 local READ_DELAY = 0.25
 
--- How far away a car still counts as "the one I am standing next to". 20 m because
--- GET_CLOSEST_VEHICLE measures to the vehicle's origin, which for a long truck or a
--- trailer is metres behind the door you are standing at.
-local SEARCH_RADIUS = 20.0
--- The block sweep: a grid of query points around the player, each covering
--- SWEEP_STEP metres. 3x3 points covers roughly a 90 m square for 9 native calls.
-local SWEEP_RADIUS = 36.0
-local SWEEP_STEP = 18.0
+-- SET_VEHICLE_DOORS_LOCKED value that opened a locked car in game (ledger L-004, L-019). Other
+-- values of the enum were never swept.
+local LOCK_UNLOCKED = 1
 
--- GET_CLOSEST_VEHICLE's last argument is a filter flag word. 70 means "every
--- vehicle class" in GTA V and is the value used here, but this build may read
--- it differently, so 0 ("no filter") is tried as a fallback and whichever one
--- answered is remembered.
-local FLAG_CANDIDATES = { 70, 0 }
+-- Distances are from the player to the vehicle's origin. While entering, 4 m is the limit used
+-- since v0.14.3 (measured 1.50-1.60 m). On foot the origin of a long vehicle can be metres away
+-- from its door, so the nearest-vehicle search allows a little more.
+local ENTRY_RANGE = 4.0
+local NEAR_RANGE = 6.0
 
--- Optional: the shared in-game console page (F4). When it is missing the mod still works
--- and everything goes to vise.log alone.
+-- T-202 road-population test: fixed windows, in seconds of script time.
+local ROAD_BASELINE = 90
+local ROAD_DISABLED = 150
+local ROAD_RESTORED = 90
+local ROAD_BUCKET = 15
+local ROAD_LATE = 60 -- the last part of the disabled window, compared with the baseline rate
+local ROAD_MIN_BASELINE = 4 -- fewer occupied arrivals than this in the baseline: inconclusive
+local ROAD_MAX_MOVE = 10.0 -- metres from the start point before the run is aborted
+
+-- Optional: the shared in-game console page. When it is missing the mod still works and
+-- everything goes to vise.log alone.
 local Console = nil
 do
     local ok, m = pcall(require, "vanta_console")
@@ -55,48 +59,9 @@ local function log(msg: string)
     end
 end
 
--- A visible marker, not only the toast: the toast disappears and the log is what proves
--- when a test actually ran.
-local function step(msg: string)
-    log("== " .. msg)
-end
-
-local function read_number(key: string, fallback: number): number
-    local v = vise.storage.get(key)
-    return if type(v) == "number" then v else fallback
-end
-
-local density = read_number("density", DEFAULT_DENSITY)
-local ped_density = read_number("ped_density", DEFAULT_PED_DENSITY)
-local lock_value = read_number("lock", DEFAULT_LOCK)
-local search_flags = read_number("search_flags", FLAG_CANDIDATES[1])
-
--- true = the car must be hotwired before it starts. The mod wants the opposite: every car
--- is ready to drive. Kept configurable for anyone testing the original behaviour.
-local needs_hotwire = vise.storage.get("needs_hotwire")
-if type(needs_hotwire) ~= "boolean" then
-    needs_hotwire = false
-end
-
--- Default OFF. Density zero and "a car to unlock" contradict each other: clearing the
--- streets removes the only vehicles GET_CLOSEST_VEHICLE can find. The street clear is a
--- deliberate choice now, never a side effect of loading the mod.
-local enabled = vise.storage.get("enabled")
-if type(enabled) ~= "boolean" then
-    enabled = false
-end
-
-local GameUI = nil
-do
-    local ok, m = pcall(require, "game_ui")
-    if ok and type(m) == "table" then
-        GameUI = m
-    end
-end
-
--- A HUD notice, not GameUI.hint. The hint surface draws its own W/S/E/D navigation
--- footer and swallows the keyboard, which broke steering while driving. A notice
--- is a passive toast: it appears, expires, and never takes input.
+-- A HUD notice, not GameUI.hint. The hint surface draws its own W/S/E/D navigation footer and
+-- swallows the keyboard, which broke steering while driving (L-102). A notice is a passive
+-- toast: it appears, expires, and never takes input (L-104).
 local function notify(text: string): boolean
     if type(vise.gameui) == "table" then
         local ok, id = pcall(vise.gameui.notice, "tip", "", text, nil, 6)
@@ -126,21 +91,157 @@ local function bind(key: string | number)
     end
 end
 
-local key_toggle = bind(0x37)
-local key_cap_test = bind(0x31)
-local key_probe = bind("NUMPAD8")
-local key_damage = bind(0x39)
-local key_repair = bind(0x36)
-local key_sweep = bind(0x34)
-local key_diag = bind("NUMPAD5")
-local key_api = bind(0x33)
+local key_road_test = bind(0x31) -- 1
+local key_unlock = bind(0x34) -- 4
+local key_repair = bind(0x36) -- 6
+local key_toggle = bind(0x37) -- 7
+local key_damage = bind(0x39) -- 9
+-- 2 and 8 are read by the traffic sweep below.
 
-local function call(name: string, sig: string, ...): (boolean, any)
+-- Automatic removal always starts OFF (T-201). A value persisted by an earlier session is
+-- ignored, so a test never starts with removal running by accident, as happened in T-104.
+local enabled = false
+local stored_enabled = vise.storage.get("enabled")
+if stored_enabled ~= false then
+    pcall(vise.storage.set, "enabled", false)
+end
+
+-- Native helpers ------------------------------------------------------------------------------
+
+local function call(name: string, sig: string, ...): (boolean, ...any)
     return pcall(vise.native.call, name, sig, ...)
 end
 
--- Deferred work: setters land one tick later, so reads are queued instead of being
--- taken immediately and reported as stale numbers.
+local function finite(n: any): boolean
+    return type(n) == "number" and n == n and math.abs(n) < 1000000
+end
+
+local function valid_handle(h: any): boolean
+    return type(h) == "string" and vise.native.handle_valid(h)
+end
+
+local function entity_exists(h: any): boolean
+    if not valid_handle(h) then
+        return false
+    end
+    local ok, ex = call("ENTITY::DOES_ENTITY_EXIST", "h->b", h)
+    return ok and ex == true
+end
+
+local function is_vehicle(h: any): boolean
+    if not entity_exists(h) then
+        return false
+    end
+    local ok, v = call("ENTITY::IS_ENTITY_A_VEHICLE", "h->b", h)
+    return ok and v == true
+end
+
+-- GET_ENTITY_COORDS h,b->v3: the same shape super_powers.luau uses on this build.
+local function coords(h: string): (boolean, number, number, number)
+    local ok, x, y, z = call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", h, true)
+    if not ok or not (finite(x) and finite(y) and finite(z)) then
+        return false, 0.0, 0.0, 0.0
+    end
+    return true, x, y, z
+end
+
+local function distance(ax: number, ay: number, az: number, bx: number, by: number, bz: number): number
+    local dx, dy, dz = ax - bx, ay - by, az - bz
+    return math.sqrt(dx * dx + dy * dy + dz * dz)
+end
+
+-- The player ped and its position; nil when either is not available yet.
+local function player(): (string?, number, number, number)
+    local ok_ped, ped = call("PLAYER::PLAYER_PED_ID", "->h")
+    if not ok_ped or not valid_handle(ped) then
+        return nil, 0.0, 0.0, 0.0
+    end
+    local ok, x, y, z = coords(ped)
+    if not ok or (x == 0 and y == 0 and z == 0) then
+        return nil, 0.0, 0.0, 0.0
+    end
+    return ped, x, y, z
+end
+
+-- GET_VEHICLE_PED_IS_USING (h,b->h), ledger L-005: answers while the player is inside a car,
+-- and possibly while getting in.
+local function vehicle_ped_is_using(ped: string): string?
+    local ok, veh = call("PED::GET_VEHICLE_PED_IS_USING", "h,b->h", ped, false)
+    if not ok or not entity_exists(veh) then
+        return nil
+    end
+    return veh
+end
+
+-- PED::GET_PED_NEARBY_VEHICLES (h,buf->), ledger L-006 and L-018. The native writes a pointer to
+-- a managed array: count at +0x10, 16-byte handles from +0x28 (layout credited to Kali's zombie
+-- mod in probes/vehicle-targeting-1.0.2.1.md). Returns the handles, or nil and a reason; the
+-- third value is true only when the native call itself failed.
+local function nearby_vehicles(ped: string): ({ string }?, string?, boolean)
+    local dest = buffer.create(64)
+    local ok, err = call("PED::GET_PED_NEARBY_VEHICLES", "h,buf->", ped, dest)
+    if not ok then
+        return nil, tostring(err), true
+    end
+    local addr = buffer.readu32(dest, 4) * 4294967296 + buffer.readu32(dest, 0)
+    if addr < 65536 or addr >= 140737488355328 or addr % 8 ~= 0 then
+        return nil, "array pointer out of range", false
+    end
+    local a, head = pcall(vise.memory.read, addr, 0x30)
+    if not a or typeof(head) ~= "buffer" or buffer.len(head) < 0x30 then
+        return nil, "array header unreadable", false
+    end
+    local n = buffer.readu32(head, 0x10)
+    if n == 0 then
+        return {}, nil, false
+    end
+    if n > 256 then
+        return nil, "array count out of range", false
+    end
+    local b, items = pcall(vise.memory.read, addr + 0x28, n * 16)
+    if not b or typeof(items) ~= "buffer" or buffer.len(items) < n * 16 then
+        return nil, "array items unreadable", false
+    end
+    local out, seen = {}, {}
+    for i = 0, n - 1 do
+        local v = buffer.readstring(items, i * 16, 16)
+        if valid_handle(v) and not seen[v] then
+            seen[v] = true
+            table.insert(out, v)
+        end
+    end
+    return out, nil, false
+end
+
+-- The nearest vehicle to the player from the nearby list, by distance only: not "the one in
+-- front" (L-022). Returns the vehicle within `range` (or nil), the nearest distance seen
+-- (math.huge when none) and a reason when the list was unavailable.
+local function nearest_vehicle(ped: string, px: number, py: number, pz: number, range: number): (string?, number, string?)
+    local list, why = nearby_vehicles(ped)
+    if list == nil then
+        return nil, math.huge, why
+    end
+    local best: string? = nil
+    local best_d = math.huge
+    for _, v in list do
+        if is_vehicle(v) then
+            local ok, x, y, z = coords(v)
+            if ok then
+                local d = distance(x, y, z, px, py, pz)
+                if d < best_d then
+                    best, best_d = v, d
+                end
+            end
+        end
+    end
+    if best_d > range then
+        return nil, best_d, nil
+    end
+    return best, best_d, nil
+end
+
+-- Deferred work: setters land one tick later, so reads are queued instead of being taken
+-- immediately and reported as stale numbers.
 local clock = 0.0
 local pending_at: number? = nil
 local pending_fn: (() -> ())? = nil
@@ -162,117 +263,109 @@ local function run_pending()
     end
 end
 
--- Traffic-only policy, informed by Kali's zombie mod (credited in probes/vehicle-targeting-1.0.2.1.md).
--- No pedestrian overrides, no deletion, preserve parked vehicles.
--- VISE zones-pathfind-scripts RE: bDisableVehicles, bDisablePeds.
--- This is scoped to the active game script thread; global effectiveness is unverified.
-local cap_test = false
-local function set_cap_test(on: boolean): boolean
-    local ok,err
-    if on then
-        ok,err = call("0x577DA37A39233D5C", "b,b->", true, false)
-    else
-        ok,err = call("0x1ADD715E436F420B", "->")
-    end
+-- Key 4: unlock -------------------------------------------------------------------------------
+
+-- VEHICLE::GET_VEHICLE_DOOR_LOCK_STATUS (h->i32): static evidence only, from the VISE v0.4.0
+-- upstream docs (natives-verified-1.0.2.1.md, re-deep vehicle-physics-controls); first runtime
+-- use here (ledger L-025). What each value means on this build is not established, so the raw
+-- number is logged before and after the setter.
+local function lock_status(veh: string): string
+    local ok, v = call("VEHICLE::GET_VEHICLE_DOOR_LOCK_STATUS", "h->i32", veh)
     if not ok then
-        vise.log("[vehicle-access] ROAD ERROR "..tostring(err))
-        return false
+        return "error"
     end
-    cap_test = on
-    vise.log(if on then "[vehicle-access] ROAD TEST ON vehicles=true peds=false; sweep and frame overrides paused" else "[vehicle-access] ROAD TEST OFF enable returned")
-    notify(if on then "Road population test ON; 1 to restore." else "Road population test OFF; previous mode restored.")
-    return true
+    return tostring(v)
 end
 
-local traffic_reported = false
-local function apply_density()
-    local a,e1 = call("VEHICLE::SET_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME", "f32->", 0.0)
-    local b,e2 = call("VEHICLE::SET_RANDOM_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME", "f32->", 0.0)
-    local c,e3 = call("0x48E24B3273B0167D", "f32->", 0.0)
-    local d,e4 = call("VEHICLE::SET_PARKED_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME", "f32->", 1.0)
-    if not (a and b and c and d) then
-        enabled = false
-        vise.storage.set("enabled", false)
-        vise.log("[vehicle-access] TRAFFIC ERROR; override disabled: "..tostring(e1).." / "..tostring(e2).." / "..tostring(e3).." / "..tostring(e4))
-    elseif not traffic_reported then
-        traffic_reported = true
-        vise.log("[vehicle-access] TRAFFIC setters returned: general=0 random=0 roads=0 parked=1; actual spawn behavior pending")
-    end
-end
+local unlock_ready_at = 0.0
+local unlock_count = 0
 
-local function player_ped(): (string?, number, number, number)
-    local ok_ped, ped = call("PLAYER::PLAYER_PED_ID", "->h")
-    if not ok_ped or not vise.native.handle_valid(ped) then
-        return nil, 0.0, 0.0, 0.0
+-- 1. the car the player is entering (GET_VEHICLE_PED_IS_ENTERING, L-003/L-019), within 4 m;
+-- 2. otherwise, on foot, the nearest vehicle within 6 m from the nearby list (L-006).
+-- No limit per load: repeat unlocks are part of the T-201 evidence.
+local function unlock_vehicle()
+    if clock < unlock_ready_at then
+        return
     end
-    -- GET_ENTITY_COORDS is used by super_powers.luau on this same build with this
-    -- exact shape, including the bool, so h,b->v3 is already proven here.
-    local ok_pos, x, y, z = call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", ped, true)
-    if not ok_pos or type(x) ~= "number" or type(y) ~= "number" or type(z) ~= "number" then
-        return ped, 0.0, 0.0, 0.0
+    unlock_ready_at = clock + 0.5
+    vise.log("[vehicle-access] UNLOCK BEGIN")
+    local ped, px, py, pz = player()
+    if ped == nil then
+        vise.log("[vehicle-access] UNLOCK no player position; not attempted")
+        return
     end
-    return ped, x, y, z
-end
-
-local function valid_handle(h: any): boolean
-    return type(h) == "string" and vise.native.handle_valid(h)
-end
-
--- GET_VEHICLE_PED_IS_USING takes (ped, bool); the VISE vehicle_helpers module uses the
--- same h,b->h shape, so this is confirmed by two independent sources. It only answers
--- while the player is inside a car.
-local function vehicle_ped_is_using(ped: string): string?
-    local ok_veh, veh = call("PED::GET_VEHICLE_PED_IS_USING", "h,b->h", ped, false)
-    if not ok_veh or not valid_handle(veh) then
-        return nil
-    end
-    local ok_ex, exists = call("ENTITY::DOES_ENTITY_EXIST", "h->b", veh)
-    if not ok_ex or exists ~= true then
-        return nil
-    end
-    return veh
-end
-
-local function closest_vehicle_at(x: number, y: number, z: number, radius: number): string?
-    local flags = search_flags
-    local ok, veh = call("VEHICLE::GET_CLOSEST_VEHICLE", "v3,f32,u64,i32->h", x, y, z, radius, 0, flags)
-    if (not ok or not valid_handle(veh)) then
-        for _, alt in FLAG_CANDIDATES do
-            if alt ~= flags then
-                local ok_alt, veh_alt = call(
-                    "VEHICLE::GET_CLOSEST_VEHICLE", "v3,f32,u64,i32->h", x, y, z, radius, 0, alt
-                )
-                if ok_alt and valid_handle(veh_alt) then
-                    if alt ~= search_flags then
-                        search_flags = alt
-                        vise.storage.set("search_flags", alt)
-                        log("closest-vehicle filter flag: " .. tostring(alt) .. " answered")
-                    end
-                    return veh_alt
-                end
+    local veh: string? = nil
+    local source = ""
+    local dist = 0.0
+    local ok_enter, entering = call("PED::GET_VEHICLE_PED_IS_ENTERING", "h,b->h", ped, false)
+    if not ok_enter then
+        vise.log("[vehicle-access] UNLOCK ENTER ERROR " .. tostring(entering))
+    elseif is_vehicle(entering) then
+        local ok, x, y, z = coords(entering)
+        if ok then
+            local d = distance(x, y, z, px, py, pz)
+            if d <= ENTRY_RANGE then
+                veh, source, dist = entering, "entering", d
+            else
+                vise.log(string.format("[vehicle-access] UNLOCK ENTERING OUT OF RANGE %.2fm; trying nearest", d))
             end
         end
-        return nil
     end
-    return veh
+    if veh == nil then
+        if vehicle_ped_is_using(ped) ~= nil then
+            vise.log("[vehicle-access] UNLOCK SKIPPED player is in (or getting into) a vehicle")
+            notify("You are in or getting into a car: press 4 again during the entry.")
+            return
+        end
+        local near, d, why = nearest_vehicle(ped, px, py, pz, NEAR_RANGE)
+        if near == nil then
+            local seen = if d < math.huge then string.format("%.2fm", d) else "none"
+            vise.log(string.format("[vehicle-access] UNLOCK NO TARGET within %.1fm (nearest %s)%s",
+                NEAR_RANGE, seen, if why ~= nil then "; " .. why else ""))
+            notify(string.format("No car within %.0f m.", NEAR_RANGE))
+            return
+        end
+        veh, source, dist = near, "nearest", d
+    end
+    local target: string = veh :: string
+    local before = lock_status(target)
+    vise.log(string.format("[vehicle-access] UNLOCK TARGET source=%s distance=%.2fm lock_status=%s", source, dist, before))
+    local ok_lock, err = call("VEHICLE::SET_VEHICLE_DOORS_LOCKED", "h,i32->", target, LOCK_UNLOCKED)
+    if not ok_lock then
+        vise.log("[vehicle-access] UNLOCK SETTER ERROR " .. tostring(err))
+        notify("Unlock failed: setter error.")
+        return
+    end
+    unlock_count += 1
+    vise.log(string.format("[vehicle-access] UNLOCK SETTER RETURNED value=%d count=%d", LOCK_UNLOCKED, unlock_count))
+    defer(READ_DELAY, function()
+        local after = if entity_exists(target) then lock_status(target) else "gone"
+        log(string.format("UNLOCK READBACK source=%s lock_status %s -> %s; check the door", source, before, after))
+        if source == "entering" then
+            notify("Unlocked the car you are entering: check the door.")
+        else
+            notify(string.format("Unlocked the nearest car (%.1f m): check the door.", dist))
+        end
+    end)
 end
 
--- The car the player is in wins; otherwise the closest one on the street. This is the
--- whole point of the rewrite: being on foot is the normal case when you want a car.
+-- Keys 9 and 6: condition --------------------------------------------------------------------
+
+-- The car the player is in wins; on foot, the nearest vehicle within 6 m.
 local function target_vehicle(): (string?, string)
-    local ped, x, y, z = player_ped()
+    local ped, px, py, pz = player()
     if ped == nil then
-        return nil, "No player ped yet."
+        return nil, "No player position yet."
     end
     local inside = vehicle_ped_is_using(ped)
     if inside ~= nil then
         return inside, "your car"
     end
-    local near = closest_vehicle_at(x, y, z, SEARCH_RADIUS)
+    local near, d = nearest_vehicle(ped, px, py, pz, NEAR_RANGE)
     if near ~= nil then
-        return near, "the nearest car"
+        return near, string.format("the nearest car (%.1f m)", d)
     end
-    return nil, string.format("No car within %.0f m.", SEARCH_RADIUS)
+    return nil, string.format("No car within %.0f m.", NEAR_RANGE)
 end
 
 local function report(veh: string, prefix: string, suffix: string)
@@ -290,177 +383,16 @@ local function report(veh: string, prefix: string, suffix: string)
         prefix, engine * 100.0, body * 100.0, parts, tyre, suffix))
 end
 
-local function unlock(veh: string)
-    call("VEHICLE::SET_VEHICLE_DOORS_LOCKED", "h,i32->", veh, lock_value)
-    call("VEHICLE::SET_VEHICLE_NEEDS_TO_BE_HOTWIRED", "h,b->", veh, needs_hotwire)
-end
-
--- Diagnostic surface. vise.log is not being flushed on this build, so the toast is the
--- only channel that actually reaches the player: everything the probe learns has to fit
--- in a notice.
-local function shorten(v: any): string
-    local t = type(v)
-    if t == "nil" then
-        return "nil"
-    elseif t == "string" then
-        if #v <= 12 then
-            return "s:" .. v
-        end
-        return "h#" .. string.sub(v, 1, 8)
-    elseif t == "number" then
-        return string.format("%.6g", v)
-    end
-    return t
-end
-
--- Hex, not raw: a handle is a binary string, and a null handle is sixteen zero bytes
--- that render as nothing at all. Printing the bytes is what separates "no vehicle" from
--- "the call itself failed".
-local function hexhead(v: any): string
-    if type(v) ~= "string" then
-        return shorten(v)
-    end
-    local out = {}
-    for i = 1, math.min(#v, 8) do
-        out[#out + 1] = string.format("%02X", string.byte(v, i))
-    end
-    return table.concat(out, "")
-end
-
-local function probe_call(label: string, sig: string, ...): string
-    local ok, a = pcall(vise.native.call, label, sig, ...)
-    if not ok then
-        return "ERR(" .. string.sub(tostring(a), 1, 40) .. ")"
-    end
-    local ok_ex, exists = call("ENTITY::DOES_ENTITY_EXIST", "h->b", a)
-    local tail = if ok_ex then tostring(exists) else "?"
-    return hexhead(a) .. "|ex=" .. tail
-end
-
--- Measured 2026-12-10: a 300 m query returned a real, existing vehicle while 10 m and
--- 40 m returned a null handle, with the player standing beside a truck. So the native
--- works and something about the sphere does not. Sweeping radii and reporting the
--- returned vehicle's distance from the player says which: if the 300 m hit is the truck
--- two metres away, small radii are broken; if it is a car in the next district, the
--- search is not centred on the player at all.
-local RADII = { 5.0, 10.0, 20.0, 40.0, 80.0, 150.0, 300.0 }
-
-local function distance_to(veh: string, px: number, py: number, pz: number): number
-    local ok, cx, cy, cz = call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", veh, true)
-    if not ok or type(cx) ~= "number" then
-        return -1.0
-    end
-    local dx, dy, dz = cx - px, cy - py, cz - pz
-    return math.sqrt(dx * dx + dy * dy + dz * dz)
-end
-
--- v0.14.2 observed a valid existing entity 1.50 m away during entry.
--- v0.14.3 isolates door unlocking; no hotwire setter or health changes.
-local enter_test_used = false
-local enter_retry_at = 0.0
-local function diagnose()
-    if clock < enter_retry_at then return end
-    if enter_test_used then
-        vise.log("[vehicle-access] UNLOCK test already used; no repeat")
-        return
-    end
-    local ped, px, py, pz = player_ped()
-    if ped == nil then
-        vise.log("[vehicle-access] UNLOCK no player; not attempted")
-        return
-    end
-    enter_test_used = true
-    vise.log("[vehicle-access] UNLOCK BEGIN entering h,b->h false")
-    local ok, veh = call("PED::GET_VEHICLE_PED_IS_ENTERING", "h,b->h", ped, false)
-    if not ok then
-        vise.log("[vehicle-access] UNLOCK ENTER ERROR " .. tostring(veh))
-        notify("UNLOCK ENTER ERROR")
-        return
-    end
-    if not valid_handle(veh) then
-        enter_test_used = false
-        enter_retry_at = clock + 0.5
-        vise.log("[vehicle-access] UNLOCK ENTER NULL; no write; manual retry allowed")
-        notify("Try entering the vehicle, then press 4 again")
-        return
-    end
-    local ok_ex, exists = call("ENTITY::DOES_ENTITY_EXIST", "h->b", veh)
-    local ok_type, isveh = false, false
-    if ok_ex and exists == true then
-        ok_type, isveh = call("ENTITY::IS_ENTITY_A_VEHICLE", "h->b", veh)
-    end
-    if not ok_type or isveh ~= true then
-        vise.log("[vehicle-access] UNLOCK INVALID VEHICLE; no write")
-        return
-    end
-    local ok_pos, x, y, z = call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", veh, true)
-    if not ok_pos or type(x) ~= "number" or type(y) ~= "number" or type(z) ~= "number" then
-        vise.log("[vehicle-access] UNLOCK COORD ERROR; no write")
-        return
-    end
-    if px == 0 and py == 0 and pz == 0 then
-        vise.log("[vehicle-access] UNLOCK PLAYER COORD ERROR; no write")
-        return
-    end
-    local dx,dy,dz = x-px,y-py,z-pz
-    local dist = math.sqrt(dx*dx+dy*dy+dz*dz)
-    vise.log(string.format("[vehicle-access] UNLOCK TARGET distance=%.2fm",dist))
-    if not (dist >= 0 and dist <= 4.0) then
-        vise.log("[vehicle-access] UNLOCK OUT OF RANGE; no write")
-        return
-    end
-    local ok_lock, err = call("VEHICLE::SET_VEHICLE_DOORS_LOCKED", "h,i32->", veh, 1)
-    if not ok_lock then
-        vise.log("[vehicle-access] UNLOCK SETTER ERROR " .. tostring(err))
-        notify("UNLOCK SETTER ERROR")
-        return
-    end
-    vise.log("[vehicle-access] UNLOCK SETTER RETURNED; door behavior not yet verified")
-    notify("Unlock requested; check door")
-end
-
-local function probe_api()
-    local parts = {}
-    local groups = { "menu", "ui", "gameui", "input", "storage", "log", "native" }
-    for _, g in groups do
-        local t = vise[g]
-        if type(t) == "table" then
-            local keys = {}
-            for k in pairs(t) do keys[#keys + 1] = tostring(k) end
-            table.sort(keys)
-            parts[#parts + 1] = g .. "(" .. #keys .. "):" .. table.concat(keys, ",")
-        else
-            parts[#parts + 1] = g .. "=" .. type(t)
-        end
-    end
-    for _, s in parts do notify(s) end
-end
-local function probe_and_unlock()
-    step("NUMPAD8 pressed, density " .. tostring(enabled) .. " (false = streets populated)")
-    local veh, what = target_vehicle()
-    if veh == nil then
-        notify(what)
-        log("unlock skipped: " .. what)
-        return
-    end
-    unlock(veh)
-    defer(READ_DELAY, function()
-        report(veh, "Unlocked " .. what, "")
-    end)
-end
-
--- A scrapped car: engine and body damaged, one tyre flat. Not low enough to catch fire,
--- because a burned wreck is not what the maintenance loop needs to demonstrate.
+-- A scrapped car: engine and body damaged, one tyre flat. Values unchanged since v0.14; why the
+-- read-back differs from the write on VISE 0.4.0 is task T-205 (ledger L-020).
 local function damage_vehicle()
     local veh, what = target_vehicle()
     if veh == nil then
         notify(what)
         return
     end
-    -- Both units are normalised 0..1: passing 600 clamps to 1.0 (measured: no damage at
-    -- all). But 0.6 is already fatal in this build - the engine dies, then burns. So a
-    -- wounded-but-drivable car lives at 0.9, and the wreck threshold is far higher than
-    -- in GTA V, where 0.6 was perfectly healthy.
+    -- Both units are normalised 0..1: passing 600 clamps to 1.0 (measured: no damage at all),
+    -- and 0.6 was fatal in an earlier run (L-007).
     call("VEHICLE::SET_VEHICLE_ENGINE_HEALTH", "h,f32->", veh, 0.9)
     call("VEHICLE::SET_VEHICLE_BODY_HEALTH", "h,f32->", veh, 0.85)
     call("VEHICLE::SET_VEHICLE_TYRE_BURST", "h,i32,b,f32->", veh, 0, true, 1.0)
@@ -475,60 +407,47 @@ local function repair_vehicle()
         notify(what)
         return
     end
-    -- Per-part setters rather than SET_VEHICLE_FIXED: the parts economy will repair one
+    -- Per-part setters rather than only SET_VEHICLE_FIXED: the parts economy will repair one
     -- part at a time, and this keeps the same shape.
     call("VEHICLE::SET_VEHICLE_ENGINE_HEALTH", "h,f32->", veh, 1.0)
     call("VEHICLE::SET_VEHICLE_BODY_HEALTH", "h,f32->", veh, 1.0)
     for i = 0, 3 do
         call("VEHICLE::SET_VEHICLE_TYRE_FIXED", "h,i32->", veh, i)
     end
-    -- Broken-off parts have no dedicated reset native: SET_VEHICLE_FIXED is the only
-    -- path that reattaches them. Numeric health is still set per part above, so a
-    -- real parts system can repair one piece without calling this.
+    -- Broken-off parts have no dedicated reset native: SET_VEHICLE_FIXED is the only path that
+    -- reattaches them (L-009).
     call("VEHICLE::SET_VEHICLE_FIXED", "h->", veh)
     defer(READ_DELAY, function()
         report(veh, "Repaired " .. what, "")
     end)
 end
 
--- Unlock every car on the block. GET_CLOSEST_VEHICLE always answers with the single
--- closest vehicle and has no "skip these handles" argument, so the sweep queries a
--- grid of points around the player and de-duplicates by handle instead.
-local function sweep_block()
-    local _, x, y, z = player_ped()
-    if x == 0.0 and y == 0.0 and z == 0.0 then
-        notify("No player position yet.")
-        return
+-- Key 7: frame density overrides (L-011: they do not stop spawning on their own) -------------
+
+local traffic_reported = false
+local function apply_density()
+    local a, e1 = call("VEHICLE::SET_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME", "f32->", 0.0)
+    local b, e2 = call("VEHICLE::SET_RANDOM_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME", "f32->", 0.0)
+    local c, e3 = call("0x48E24B3273B0167D", "f32->", 0.0)
+    local d, e4 = call("VEHICLE::SET_PARKED_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME", "f32->", 1.0)
+    if not (a and b and c and d) then
+        enabled = false
+        pcall(vise.storage.set, "enabled", false)
+        vise.log("[vehicle-access] TRAFFIC ERROR; override disabled: " .. tostring(e1) .. " / " .. tostring(e2)
+            .. " / " .. tostring(e3) .. " / " .. tostring(e4))
+    elseif not traffic_reported then
+        traffic_reported = true
+        vise.log("[vehicle-access] TRAFFIC setters returned: general=0 random=0 roads=0 parked=1; actual spawn behavior pending")
     end
-    local seen: { [string]: boolean } = {}
-    local count = 0
-    local steps = math.floor(SWEEP_RADIUS / SWEEP_STEP)
-    for ix = -steps, steps do
-        for iy = -steps, steps do
-            local veh = closest_vehicle_at(x + ix * SWEEP_STEP, y + iy * SWEEP_STEP, z, SWEEP_STEP + 4.0)
-            if veh ~= nil then
-                local key = tostring(veh)
-                if not seen[key] then
-                    seen[key] = true
-                    unlock(veh)
-                    count += 1
-                end
-            end
-        end
-    end
-    if count == 0 then
-        notify("No cars found on the block.")
-    else
-        notify(string.format("Unlocked %d car(s) around you.", count))
-    end
-    log(string.format("sweep: %d car(s), flags %d", count, search_flags))
 end
+
+-- Keys 2 and 8, and the automatic removal of key 7 -------------------------------------------
 
 local traffic_sweep_tick
 do
--- Traffic removal experiment, informed by Kali's zombie mod (credited in probes/vehicle-targeting-1.0.2.1.md).
+-- Traffic removal, informed by Kali's zombie mod (credited in probes/vehicle-targeting-1.0.2.1.md).
 -- 2: read-only classification. 8: remove ONE eligible occupied vehicle.
--- Integrated controller; automatic mode follows Vehicle Access key 7.
+-- Automatic mode follows key 7.
 local clock=0
 local next_at=0
 local pending=nil
@@ -536,34 +455,6 @@ local disabled=false
 local removed=0
 local last_summary=-10
 local function log(s: string) vise.log("[vehicle-access] SWEEP "..s) end
-local function call(n: string,s: string,...) return pcall(vise.native.call,n,s,...) end
-local function finite(n: any): boolean return type(n)=="number" and n==n and math.abs(n)<1000000 end
-local function valid(h: any): boolean return type(h)=="string" and vise.native.handle_valid(h) end
-local function exists(h: any): boolean
-    if not valid(h) then return false end
-    local a,b=call("ENTITY::DOES_ENTITY_EXIST","h->b",h)
-    return a and b==true
-end
-local function nearby(ped: string)
-    local dest=buffer.create(64)
-    local ok,err=call("PED::GET_PED_NEARBY_VEHICLES","h,buf->",ped,dest)
-    if not ok then log("ARRAY ERROR "..tostring(err)); disabled=true; return nil end
-    local addr=buffer.readu32(dest,4)*4294967296+buffer.readu32(dest,0)
-    if addr<65536 or addr>=140737488355328 or addr%8~=0 then return nil end
-    local a,h=pcall(vise.memory.read,addr,0x30)
-    if not a or typeof(h)~="buffer" or buffer.len(h)<0x30 then return nil end
-    local n=buffer.readu32(h,0x10)
-    if n==0 then return {} end
-    if n>256 then log("ARRAY count out of range"); return nil end
-    local b,items=pcall(vise.memory.read,addr+0x28,n*16)
-    if not b or typeof(items)~="buffer" or buffer.len(items)<n*16 then return nil end
-    local out,seen={},{}
-    for i=0,n-1 do
-        local v=buffer.readstring(items,i*16,16)
-        if valid(v) and not seen[v] then seen[v]=true; table.insert(out,v) end
-    end
-    return out
-end
 local function ambient_ped(p: string): boolean
     local a,isplayer=call("PED::IS_PED_A_PLAYER","h->b",p)
     local b,pop=call("ENTITY::GET_ENTITY_POPULATION_TYPE","h->u32",p)
@@ -571,7 +462,7 @@ local function ambient_ped(p: string): boolean
 end
 local function classify(v: string,ped: string,mine: any,entering: any)
     if v==mine or v==entering then return "protected" end
-    if not exists(v) then return "invalid" end
+    if not entity_exists(v) then return "invalid" end
     local a,isveh=call("ENTITY::IS_ENTITY_A_VEHICLE","h->b",v)
     if not a or isveh~=true then return "invalid" end
     local b,pop=call("ENTITY::GET_ENTITY_POPULATION_TYPE","h->u32",v)
@@ -583,14 +474,14 @@ local function classify(v: string,ped: string,mine: any,entering: any)
     if not d or not e or type(class)~="number" or train~=false or class==21 then return "protected" end
     local f,driver=call("VEHICLE::GET_PED_IN_VEHICLE_SEAT","h,i32->h",v,-1)
     if not f then return "unknown" end
-    if not valid(driver) then return "empty" end
-    if not exists(driver) or driver==ped or not ambient_ped(driver) then return "protected" end
+    if not valid_handle(driver) then return "empty" end
+    if not entity_exists(driver) or driver==ped or not ambient_ped(driver) then return "protected" end
     local g,seats=call("VEHICLE::GET_VEHICLE_MODEL_NUMBER_OF_SEATS","u64->i32",model)
     if not g or type(seats)~="number" or seats<1 or seats>16 or seats%1~=0 then return "unknown" end
     for i=0,seats-2 do
         local q,occ=call("VEHICLE::GET_PED_IN_VEHICLE_SEAT","h,i32->h",v,i)
         if not q then return "unknown" end
-        if valid(occ) and (not exists(occ) or occ==ped or not ambient_ped(occ)) then return "protected" end
+        if valid_handle(occ) and (not entity_exists(occ) or occ==ped or not ambient_ped(occ)) then return "protected" end
     end
     return "eligible"
 end
@@ -598,15 +489,16 @@ local function run(remove: boolean, auto: boolean)
     if disabled or pending~=nil or clock<next_at then return end
     next_at=clock+1
     local a,ped=call("PLAYER::PLAYER_PED_ID","->h")
-    if not a or not exists(ped) then log("NO PLAYER"); return end
+    if not a or not entity_exists(ped) then log("NO PLAYER"); return end
     local b,mine=call("PED::GET_VEHICLE_PED_IS_USING","h,b->h",ped,false)
     local c,entering=call("PED::GET_VEHICLE_PED_IS_ENTERING","h,b->h",ped,false)
     if not b or not c then log("PLAYER VEHICLE QUERY ERROR"); disabled=true; return end
-    local ok,px,py,pz=call("ENTITY::GET_ENTITY_COORDS","h,b->v3",ped,true)
-    if not ok or not (finite(px) and finite(py) and finite(pz)) then return end
+    local ok,px,py,pz=coords(ped)
+    if not ok then return end
     if not auto then log(if remove then "MANUAL DELETE BEGIN" else "PREVIEW BEGIN") end
-    local list=nearby(ped)
-    if list==nil then log("ARRAY unavailable; no deletion"); return end
+    local list,why,fatal=nearby_vehicles(ped)
+    if fatal then log("ARRAY ERROR "..tostring(why)); disabled=true end
+    if list==nil then log("ARRAY unavailable; no deletion ("..tostring(why)..")"); return end
     local counts={eligible=0,empty=0,protected=0,unknown=0,invalid=0}
     local target=nil
     local best=math.huge
@@ -614,10 +506,9 @@ local function run(remove: boolean, auto: boolean)
         local status=classify(v,ped,mine,entering)
         counts[status]+=1
         if status=="eligible" then
-            local q,x,y,z=call("ENTITY::GET_ENTITY_COORDS","h,b->v3",v,true)
-            if q and finite(x) and finite(y) and finite(z) then
-                local dx,dy,dz=x-px,y-py,z-pz
-                local dist=math.sqrt(dx*dx+dy*dy+dz*dz)
+            local q,x,y,z=coords(v)
+            if q then
+                local dist=distance(x,y,z,px,py,pz)
                 if dist<best and (not remove or (dist>=3 and dist<=45)) then target=v; best=dist end
             end
         end
@@ -636,12 +527,13 @@ local function run(remove: boolean, auto: boolean)
     if not own then log("CLAIM ERROR "..tostring(err)); disabled=true; return end
     local ref=buffer.create(16)
     buffer.writestring(ref,0,target)
-    local del,why=call("VEHICLE::DELETE_VEHICLE","buf->",ref)
-    if not del then log("DELETE ERROR "..tostring(why)); disabled=true; return end
+    local del,reason=call("VEHICLE::DELETE_VEHICLE","buf->",ref)
+    if not del then log("DELETE ERROR "..tostring(reason)); disabled=true; return end
     pending={h=target,at=clock+0.25}
     log("DELETE RETURNED; awaiting existence check")
 end
-traffic_sweep_tick = function(dt: number, automatic: boolean): boolean
+-- keys_on=false while the road test runs: 2 and 8 are ignored so nothing is removed mid-measure.
+traffic_sweep_tick = function(dt: number, automatic: boolean, keys_on: boolean): boolean
     clock+=dt
     if pending and clock>=pending.at then
         local a,b=call("ENTITY::DOES_ENTITY_EXIST","h->b",pending.h)
@@ -652,45 +544,365 @@ traffic_sweep_tick = function(dt: number, automatic: boolean): boolean
     if disabled then return false end
     if not vise.native.available() then return true end
     local modified=vise.input.is_down("CTRL") or vise.input.is_down("SHIFT") or vise.input.is_down("ALT")
-    if not modified and vise.input.just_pressed(0x32) then run(false,false)
-    elseif not modified and vise.input.just_pressed(0x38) then run(true,false)
+    local p2=not modified and vise.input.just_pressed(0x32)
+    local p8=not modified and vise.input.just_pressed(0x38)
+    if (p2 or p8) and not keys_on then log("keys 2/8 ignored while the road test runs")
+    elseif p2 then run(false,false)
+    elseif p8 then run(true,false)
     elseif automatic then run(true,true) end
     return not disabled
 end
-log("integrated v0.3; 7=auto with density; 2=preview; 8=manual")
+log("integrated v0.4; 7=auto with density; 2=preview; 8=manual; shared nearby list")
 end
+
+-- Key 1: road-population test (T-202) ---------------------------------------------------------
+--
+-- Question: does POPULATION::DISABLE_AMBIENT_ROAD_POPULATION stop NPC vehicles at the source?
+-- Arguments (true, false) = bDisableVehicles, bDisablePeds per the VISE re-deep docs (static);
+-- VISE also documents the effect as scoped to the active script thread. ENABLE_AMBIENT_ROAD_
+-- POPULATION takes no arguments. Ledger L-013.
+--
+-- One controlled run, three fixed windows at the same spot, player on foot and still:
+--   baseline 90 s (nothing changed), disabled 150 s, restored 90 s.
+-- Instrument: the nearby-vehicle list (L-006), sampled once a second. A handle not seen before in
+-- this run is an arrival; an arrival with a driver is the spawn proxy. Key 7's overrides and the
+-- automatic removal stay off for the whole run, and keys 2/8 are ignored. The run aborts, and
+-- restores, on key 1, if the player moves more than 10 m, or gets into a vehicle.
+-- Decision rule, fixed before the run (probes/vehicle-targeting-1.0.2.1.md):
+--   inconclusive  if the baseline has fewer than 4 occupied arrivals;
+--   effect        if occupied arrivals in the last 60 s of the disabled window are at most a
+--                 quarter of the baseline rate over 60 s;
+--   restored      if the restored window has at least half the baseline's occupied arrivals.
+
+local road_state = "idle" -- idle | baseline | disabled | restored | done
+local road_disabled_now = false -- true from a DISABLE that returned until an ENABLE that returned
+local road_disable_called = false -- once true, another run needs a new game launch
+local road_t = 0.0
+local road_next_sample = 0.0
+local road_seen: { [string]: boolean } = {}
+local road_x, road_y, road_z = 0.0, 0.0, 0.0
+local road_phase: any = nil
+local road_bucket: any = nil
+local road_results: { [string]: any } = {}
+
+local function road_log(s: string)
+    vise.log("[vehicle-access] ROAD " .. s)
+end
+
+local function road_running(): boolean
+    return road_state == "baseline" or road_state == "disabled" or road_state == "restored"
+end
+
+local function road_new_phase(name: string, duration: number)
+    road_phase = {
+        name = name, duration = duration, samples = 0, failed = 0, present_sum = 0,
+        new = 0, occupied = 0, empty = 0, late_occupied = 0, pop = {}, moved = 0.0,
+    }
+    road_bucket = { ends = ROAD_BUCKET, samples = 0, present_sum = 0, new = 0, occupied = 0, empty = 0, moved = 0.0 }
+    road_t = 0.0
+    road_next_sample = 1.0
+    road_state = name
+end
+
+local function pop_summary(pop: { [string]: number }): string
+    local keys = {}
+    for k in pairs(pop) do
+        table.insert(keys, k)
+    end
+    table.sort(keys)
+    local parts = {}
+    for _, k in keys do
+        table.insert(parts, k .. ":" .. tostring(pop[k]))
+    end
+    return if #parts > 0 then table.concat(parts, ",") else "none"
+end
+
+local function road_close_bucket()
+    local b = road_bucket
+    local avg = if b.samples > 0 then b.present_sum / b.samples else 0
+    road_log(string.format("BUCKET %s t=%ds samples=%d present_avg=%.1f new=%d occupied=%d empty=%d moved_max=%.1fm",
+        road_phase.name, b.ends, b.samples, avg, b.new, b.occupied, b.empty, b.moved))
+    road_bucket = { ends = b.ends + ROAD_BUCKET, samples = 0, present_sum = 0, new = 0, occupied = 0, empty = 0, moved = 0.0 }
+end
+
+local function road_log_phase(p: any, partial: boolean)
+    local avg = if p.samples > 0 then p.present_sum / p.samples else 0
+    road_log(string.format("PHASE %s%s %.0fs samples=%d failed=%d present_avg=%.1f new=%d occupied=%d empty=%d last%ds_occupied=%d pop=%s moved_max=%.1fm",
+        p.name, if partial then " (partial)" else "", math.min(road_t, p.duration), p.samples, p.failed, avg,
+        p.new, p.occupied, p.empty, ROAD_LATE, p.late_occupied, pop_summary(p.pop), p.moved))
+end
+
+local function road_restore(why: string): boolean
+    if not road_disabled_now then
+        return true
+    end
+    local ok, err = call("POPULATION::ENABLE_AMBIENT_ROAD_POPULATION", "->")
+    if not ok then
+        road_log("ENABLE ERROR " .. tostring(err) .. "; restart the game to be sure traffic is back")
+        notify("Road test: restoring traffic FAILED. Restart the game.")
+        return false
+    end
+    road_disabled_now = false
+    road_log("ENABLE returned (" .. why .. ")")
+    return true
+end
+
+local function road_abort(reason: string)
+    local phase = road_state
+    road_log_phase(road_phase, true)
+    road_state = "done"
+    road_log(string.format("RUN ABORTED in %s at %.0fs: %s", phase, road_t, reason))
+    road_restore("abort")
+    if road_disable_called then
+        notify("Road test aborted: " .. reason .. ". Relaunch the game before another run.")
+    else
+        notify("Road test aborted: " .. reason .. ". Nothing was changed; 1 starts again.")
+        road_state = "idle"
+    end
+end
+
+local function road_verdict(): string
+    local b = road_results.baseline
+    local d = road_results.disabled
+    local r = road_results.restored
+    local base = b.occupied
+    if base < ROAD_MIN_BASELINE then
+        return string.format("INCONCLUSIVE baseline occupied arrivals %d < %d; pick a busier road", base, ROAD_MIN_BASELINE)
+    end
+    local expected = base * ROAD_LATE / ROAD_BASELINE
+    local effect_max = expected / 4
+    local restore_min = base / 2
+    local effect = d.late_occupied <= effect_max
+    local restored = r.occupied >= restore_min
+    local label = if effect and restored then "SUPPORTS"
+        elseif effect then "SUPPORTS BUT NOT RESTORED (restart the game)"
+        else "DOES NOT SUPPORT"
+    return string.format("%s baseline=%d disabled_last%ds=%d (expected %.1f, effect if <= %.1f) restored=%d (restored if >= %.1f)",
+        label, base, ROAD_LATE, d.late_occupied, expected, effect_max, r.occupied, restore_min)
+end
+
+local function road_end_phase()
+    if road_bucket.samples > 0 then
+        road_close_bucket()
+    end
+    local p = road_phase
+    road_results[p.name] = p
+    road_log_phase(p, false)
+    if p.name == "baseline" then
+        road_disable_called = true
+        local ok, err = call("POPULATION::DISABLE_AMBIENT_ROAD_POPULATION", "b,b->", true, false)
+        if not ok then
+            road_state = "done"
+            road_log("DISABLE ERROR " .. tostring(err) .. "; run stopped")
+            notify("Road test: the disable call failed. See vise.log.")
+            return
+        end
+        road_disabled_now = true
+        road_log("DISABLE returned vehicles=true peds=false")
+        notify(string.format("Road test: road population OFF for %d s. Stay still; 1 aborts.", ROAD_DISABLED))
+        road_new_phase("disabled", ROAD_DISABLED)
+    elseif p.name == "disabled" then
+        road_restore("end of disabled window")
+        notify(string.format("Road test: traffic restored, last %d s of measuring.", ROAD_RESTORED))
+        road_new_phase("restored", ROAD_RESTORED)
+    else
+        road_state = "done"
+        local verdict = road_verdict()
+        log("ROAD VERDICT " .. verdict)
+        local word = string.match(verdict, "^(%u[%u ]*%u)") or "see vise.log"
+        notify("Road test done: " .. word .. ". Copy vise.log now.")
+    end
+end
+
+-- One sample: returns an abort reason, or nil.
+local function road_sample(): string?
+    local ped, px, py, pz = player()
+    if ped == nil then
+        return "no player position"
+    end
+    if vehicle_ped_is_using(ped) ~= nil then
+        return "player got into a vehicle"
+    end
+    local moved = distance(px, py, pz, road_x, road_y, road_z)
+    if moved > ROAD_MAX_MOVE then
+        return string.format("player moved %.1f m from the start point", moved)
+    end
+    local p, b = road_phase, road_bucket
+    p.moved = math.max(p.moved, moved)
+    b.moved = math.max(b.moved, moved)
+    local list, why, fatal = nearby_vehicles(ped)
+    if list == nil then
+        if fatal then
+            return "nearby list error: " .. tostring(why)
+        end
+        p.failed += 1
+        return nil
+    end
+    p.samples += 1
+    b.samples += 1
+    p.present_sum += #list
+    b.present_sum += #list
+    local late = road_t > p.duration - ROAD_LATE
+    for _, v in list do
+        if not road_seen[v] then
+            road_seen[v] = true
+            local ok_d, driver = call("VEHICLE::GET_PED_IN_VEHICLE_SEAT", "h,i32->h", v, -1)
+            local ok_p, pop = call("ENTITY::GET_ENTITY_POPULATION_TYPE", "h->u32", v)
+            local pop_key = if ok_p and type(pop) == "number" then tostring(pop) else "?"
+            p.new += 1
+            b.new += 1
+            p.pop[pop_key] = (p.pop[pop_key] or 0) + 1
+            if ok_d and valid_handle(driver) then
+                p.occupied += 1
+                b.occupied += 1
+                if late then
+                    p.late_occupied += 1
+                end
+            else
+                p.empty += 1
+                b.empty += 1
+            end
+        end
+    end
+    return nil
+end
+
+local function road_start()
+    if road_disable_called then
+        road_log("NOT STARTED: already run in this game session; relaunch the game (one variable per launch)")
+        notify("Road test already run. Relaunch the game to run it again.")
+        return
+    end
+    local ped, px, py, pz = player()
+    if ped == nil then
+        notify("Road test: no player position yet.")
+        return
+    end
+    if vehicle_ped_is_using(ped) ~= nil then
+        road_log("NOT STARTED: player is in a vehicle")
+        notify("Road test: get out of the car first.")
+        return
+    end
+    local list, why = nearby_vehicles(ped)
+    if list == nil then
+        road_log("NOT STARTED: nearby list unavailable (" .. tostring(why) .. ")")
+        notify("Road test: nearby vehicle list unavailable.")
+        return
+    end
+    if enabled then
+        enabled = false
+        pcall(vise.storage.set, "enabled", false)
+        log("automatic removal and density overrides OFF for the road test")
+    end
+    road_seen = {}
+    for _, v in list do
+        road_seen[v] = true
+    end
+    road_x, road_y, road_z = px, py, pz
+    road_results = {}
+    road_new_phase("baseline", ROAD_BASELINE)
+    road_log(string.format("RUN BEGIN baseline=%ds disabled=%ds restored=%ds bucket=%ds start=(%.1f,%.1f,%.1f) present=%d; removal and overrides off",
+        ROAD_BASELINE, ROAD_DISABLED, ROAD_RESTORED, ROAD_BUCKET, px, py, pz, #list))
+    notify(string.format("Road test: baseline %d s. Stand still near traffic; 1 aborts.", ROAD_BASELINE))
+end
+
+local function road_tick(dt: number)
+    if not road_running() then
+        return
+    end
+    -- Capped so a long pause or a slow tick does not skip a whole bucket.
+    road_t += math.min(dt, 1.0)
+    if road_t >= road_next_sample then
+        road_next_sample = road_t + 1.0
+        local reason = road_sample()
+        if reason ~= nil then
+            road_abort(reason)
+            return
+        end
+    end
+    if road_t >= road_bucket.ends then
+        road_close_bucket()
+    end
+    if road_t >= road_phase.duration then
+        road_end_phase()
+    end
+end
+
+-- Lifecycle -----------------------------------------------------------------------------------
 
 if not vise.native.available() then
     log("native runtime unavailable, nothing to do")
     return
 end
 
+-- The cross-script restore bus: the listener only sets a flag, the tick below does the work,
+-- because natives run only on the tick (VISE luau-cookbook, "Clean Cleanup").
+local restore_requested = false
+if type(vise.events) == "table" and type(vise.events.on) == "function" then
+    pcall(vise.events.on, "vise.mods.restore_all", function(_payload: any)
+        restore_requested = true
+    end)
+end
+
+-- Natives run in unload handlers for "reload" and "removed", which happen on the script tick;
+-- not for "shutdown", when the game is closing anyway (VISE luau-cookbook). A failed enable here
+-- is only logged: restart the game in that case.
+if type(vise.on_unload) == "function" then
+    vise.on_unload(function(reason: string)
+        if reason == "shutdown" or not road_disabled_now then
+            return
+        end
+        local ok = pcall(vise.native.call, "POPULATION::ENABLE_AMBIENT_ROAD_POPULATION", "->")
+        vise.log("[vehicle-access] ROAD ENABLE on unload (" .. reason .. ") " .. (if ok then "returned" else "FAILED"))
+    end)
+end
+
 vise.on_tick(function(dt: number)
     clock += dt
 
-    if key_cap_test() then
-        set_cap_test(not cap_test)
-    elseif key_toggle() then
-        if cap_test and not set_cap_test(false) then return end
-        traffic_reported = false
-        enabled = not enabled
-        vise.storage.set("enabled", enabled)
+    if restore_requested then
+        restore_requested = false
+        if road_running() then
+            road_abort("vise.mods.restore_all")
+        end
         if enabled then
-            notify("Traffic suppression and automatic NPC vehicle sweep ON. 7 to restore.")
-        else
+            enabled = false
+            pcall(vise.storage.set, "enabled", false)
             notify("Traffic density normal again.")
+        end
+        log("restore_all handled")
+    end
+
+    if key_road_test() then
+        if road_running() then
+            road_abort("key 1 pressed")
+        else
+            road_start()
+        end
+    elseif key_toggle() then
+        if road_running() then
+            log("key 7 ignored while the road test runs")
+            notify("Road test running: 7 is ignored. 1 aborts the test.")
+        else
+            traffic_reported = false
+            enabled = not enabled
+            pcall(vise.storage.set, "enabled", enabled)
+            if enabled then
+                notify("Traffic suppression and automatic NPC vehicle sweep ON. 7 to restore.")
+            else
+                notify("Traffic density normal again.")
+            end
         end
     elseif key_damage() then
         damage_vehicle()
     elseif key_repair() then
         repair_vehicle()
-    elseif key_sweep() then
-        diagnose()
-    elseif key_api() then
-        probe_api()
+    elseif key_unlock() then
+        unlock_vehicle()
     end
 
-    if enabled and not cap_test then
+    local testing = road_running()
+    if enabled and not testing then
         apply_density()
     end
 
@@ -698,12 +910,14 @@ vise.on_tick(function(dt: number)
         Console.tick(dt)
     end
 
-    if not traffic_sweep_tick(dt, enabled and not cap_test) and enabled then
+    if not traffic_sweep_tick(dt, enabled and not testing, not testing) and enabled then
         enabled = false
-        vise.storage.set("enabled", false)
+        pcall(vise.storage.set, "enabled", false)
         vise.log("[vehicle-access] TRAFFIC automatic mode disabled after sweep error")
     end
+    road_tick(dt)
     run_pending()
 end)
 
-log("ready v" .. VERSION .. " | density " .. tostring(density) .. " | enabled " .. tostring(enabled))
+log("ready v" .. VERSION .. " | automatic removal OFF at load"
+    .. (if stored_enabled == true then " (stored true ignored)" else "") .. " | road test idle")
