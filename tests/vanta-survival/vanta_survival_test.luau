@@ -297,13 +297,14 @@ local function script_health(h: any)
 		end
 		return h.cur
 	end
-	vise.natives["ENTITY::GET_ENTITY_MAX_HEALTH"] = function(sig, ped, p1)
-		assert(sig == "h,b->i32" and ped == PED and p1 == false, "GET_ENTITY_MAX_HEALTH arguments")
+	vise.natives["ENTITY::GET_ENTITY_MAX_HEALTH"] = function(sig, ped, extra)
+		assert(sig == "h->i32" and ped == PED and extra == nil, "GET_ENTITY_MAX_HEALTH arguments")
 		return h.max
 	end
-	vise.natives["ENTITY::SET_ENTITY_HEALTH"] = function(sig, ped, value, instigator, a, b)
-		assert(sig == "h,i32,h,b,b->" and ped == PED, "SET_ENTITY_HEALTH signature")
-		assert(instigator == string.rep("\0", 16) and a == false and b == false, "SET_ENTITY_HEALTH trailing arguments")
+	vise.natives["ENTITY::SET_ENTITY_HEALTH"] = function(sig, ped, value, lo, hi, a, b)
+		assert(sig == "h,i32,u64,u64,b,b->" and ped == PED, "SET_ENTITY_HEALTH signature")
+		local zero = "0x0000000000000000"
+		assert(lo == zero and hi == zero and a == false and b == false, "SET_ENTITY_HEALTH trailing arguments")
 		if h.set_error then
 			error("vise.native.call failed: " .. h.set_error)
 		end

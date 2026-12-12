@@ -77,8 +77,8 @@ No keys. Settings are in the `CONFIG` table at the top of the script: the two ra
 | none with `bandage_heals` off (default) | — | — | no `vise.native` call at all |
 | `PLAYER::PLAYER_PED_ID` | `->h` | none of its own; same use as `vanta-inventory` | static |
 | `ENTITY::GET_ENTITY_HEALTH` (`0x158C3F087DC97878`) | `h->i32` | none | static (xcheck verified-high) |
-| `ENTITY::GET_ENTITY_MAX_HEALTH` (`0x92E8F3C3EA28A89F`) | `h,b->i32` (`false`) | none | static (repo signature, verified-high) |
-| `ENTITY::SET_ENTITY_HEALTH` (`0x742054EA53D89812`) | `h,i32,h,b,b->` (ped, value, empty 16-byte handle, `false`, `false`) | none | static (xcheck verified-medium); **unvalidated** |
+| `ENTITY::GET_ENTITY_MAX_HEALTH` (`0x92E8F3C3EA28A89F`) | `h->i32` (2 cells, as VISE 0.4.0's validator requires) | none | static |
+| `ENTITY::SET_ENTITY_HEALTH` (`0x742054EA53D89812`) | `h,i32,u64,u64,b,b->` (ped, value, `"0x0000000000000000"` twice as the empty instigator, `false`, `false`) | none | static (VISE's own `ViseHelpers.set_entity_health` form); **unvalidated** |
 
 The last four run only with `bandage_heals` on, only on the tick, each in `pcall`. The ped handle
 is checked with `vise.native.handle_valid`.
@@ -89,9 +89,8 @@ health read just before the write fails on a bad entity, so the write is skipped
 check would add a fifth native with no evidence.
 
 The probe in the handoff tests the exact argument set before the switch goes on, including the
-empty instigator (16 zero bytes). VISE 0.4.0 accepts any 16-byte string for `h`
-(`plugin.cpp:1824`). Whether the game accepts a null instigator is not shown: the upstream
-trainer passes one.
+empty instigator. The two calls use the forms VISE ships and S1's health probe uses. Whether the
+game accepts a null instigator is not shown in game yet.
 
 `vise.mods.restore_all` is answered with a log line only (`restore_all: nothing to restore`).
 The script leaves nothing to put back: a bandage heal is a one-off write to health, not a
