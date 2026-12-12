@@ -1,4 +1,4 @@
-# Vanta Inventory — v0.2.2
+# Vanta Inventory — v0.2.3
 
 **Status:** prototype (offline tests pass; not yet run in game) · **Target:** build 1.0.2.1,
 VISE 0.4.0
@@ -79,7 +79,11 @@ and release, scan interval, container cap, world seed, save retry interval, item
 **Item registry.** This script owns the item definitions: water bottle, canned food, bandage,
 scrap metal, and for `vanta-fuel` (T-501, ids agreed with S3) jerry can and repair kit. Both are
 consumable, so using one from the page sends `item_consumed`, and `vanta-fuel` applies it or gives
-it back. `roadside` drops each of them at weight 1 out of 14. `vanta-survival` gives water and
+it back. `cash` (weight 0, stack 9999, tag `currency`) is the money `vanta-dealer` (T-602) trades
+in. `cloth` (weight 0.2, stack 10) and `duct_tape` (weight 0.2, stack 5), both tagged `material`,
+are crafting inputs for `vanta-crafting` (T-503). `roadside` drops the jerry can and the repair kit
+at weight 1 each, 2–10 cash at weight 2, 1–3 cloth at weight 3 and one duct tape at weight 2, out
+of 21. `vanta-survival` gives water and
 food their effects.
 
 ## Natives used
@@ -143,7 +147,7 @@ modes).
 
 In game (offline story mode, a disposable save; godmode state recorded): the step-by-step script
 with the expected `vise.log` lines is in `management/handoffs/T-401.md`. Every line of this mod
-starts with `[vanta-inventory]`: `ready v0.2.2`, `container p1 placed at …`, `container p1 rolled
+starts with `[vanta-inventory]`: `ready v0.2.3`, `container p1 placed at …`, `container p1 rolled
 roadside: …`, `container p1 looted: took …`, `used 1 water_bottle (… left)`, `unloaded (reload)`.
 
 ## Known limits and unknowns

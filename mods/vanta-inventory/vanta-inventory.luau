@@ -1,4 +1,4 @@
--- Vanta Inventory — v0.2.2
+-- Vanta Inventory — v0.2.3
 -- The inventory owner script (decision: one VISE script owns the inventories and saving; other
 -- mods talk to it through vise.events). First playable loop: search a loot container, take its
 -- items, see them on the inventory page, use one.
@@ -18,7 +18,7 @@
 -- prompt_helpers.luau, plus ui_kit*.luau (+ ui_kit_atlas.png) or menu_bridge.luau for the page,
 -- in scripts\lib.
 
-local VERSION = "0.2.2"
+local VERSION = "0.2.3"
 local TAG = "[vanta-inventory]"
 
 -- Settings. Risky features: none (the mod only adds prompts and a page).
@@ -54,10 +54,15 @@ local ITEMS = {
 	{ id = "canned_food", name = "Canned Food", weight = 0.4, max_stack = 5, tags = { "food", "consumable" } },
 	{ id = "bandage", name = "Bandage", weight = 0.1, max_stack = 10, tags = { "medical", "consumable" } },
 	{ id = "scrap", name = "Scrap Metal", weight = 1, max_stack = 20, tags = { "material" } },
+	-- Crafting materials (T-503, vanta-crafting).
+	{ id = "cloth", name = "Cloth", weight = 0.2, max_stack = 10, tags = { "material" } },
+	{ id = "duct_tape", name = "Duct Tape", weight = 0.2, max_stack = 5, tags = { "material" } },
 	-- For vanta-fuel (T-501, agreed with S3): used from this page they announce item_consumed;
 	-- vanta-fuel applies them to a vehicle in range or gives them back.
 	{ id = "jerry_can", name = "Jerry Can", weight = 4, max_stack = 2, tags = { "fuel", "consumable" } },
 	{ id = "repair_kit", name = "Repair Kit", weight = 2, max_stack = 3, tags = { "vehicle_part", "consumable" } },
+	-- Money (T-602, vanta-dealer): an item, so trades are inventory moves like any other.
+	{ id = "cash", name = "Cash", weight = 0, max_stack = 9999, tags = { "currency" } },
 }
 
 -- Loot tables: `rolls` picks, each an entry chosen by weight, with min..max units.
@@ -69,8 +74,11 @@ local LOOT_TABLES = {
 			{ item = "canned_food", weight = 3, min = 1, max = 2 },
 			{ item = "bandage", weight = 2, min = 1, max = 3 },
 			{ item = "scrap", weight = 3, min = 1, max = 4 },
+			{ item = "cloth", weight = 3, min = 1, max = 3 },
+			{ item = "duct_tape", weight = 2, min = 1, max = 1 },
 			{ item = "jerry_can", weight = 1, min = 1, max = 1 },
 			{ item = "repair_kit", weight = 1, min = 1, max = 1 },
+			{ item = "cash", weight = 2, min = 2, max = 10 },
 		},
 	},
 }
