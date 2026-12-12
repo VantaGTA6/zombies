@@ -118,6 +118,22 @@ function shim.run_test(test)
 	return chunk()
 end
 
+-- load_mod_script(name): compiles and runs a mod entry script afresh, as VISE does on every
+-- (re)load, and returns what its chunk returns. Modules stay cached, as they are per VM.
+function shim.script_loader(scripts)
+	return function(name)
+		local entry = scripts[name]
+		if entry == nil then
+			error("load_mod_script: no mods/" .. tostring(name) .. "/" .. tostring(name) .. ".luau", 2)
+		end
+		local chunk, compile_err = loadstring(entry.src, entry.chunk)
+		if chunk == nil then
+			error("script failed to compile: " .. tostring(compile_err), 2)
+		end
+		return chunk()
+	end
+end
+
 shim.valid_name = valid_name
 
 return shim

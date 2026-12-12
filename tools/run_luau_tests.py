@@ -6,8 +6,11 @@ Every tests/**/*_test.luau runs in its own `luau` process, through a generated b
 gives it the same `require()` the game has (VISE 0.4.0: "a/b" loads lib/a/b.luau, see
 tools/luau/require_shim.luau). Module sources:
   * mods/lib/**/*.luau              -> required by their path under lib/ ("vanta_core/items")
-  * tests/support/**/*.luau         -> test helpers ("testkit", "vise_mock"); a name may not
-                                       collide with a lib module
+  * tests/support/**/*.luau         -> test helpers ("testkit", "vise_mock", stand-ins for VISE
+                                       libraries such as "ui_kit"); a name may not collide with
+                                       a lib module
+Mod entry scripts (mods/<name>/<name>.luau) are not modules: a test runs one with the global
+`load_mod_script("<name>")`, which compiles and runs it afresh on every call (a script reload).
 A global `vise` mock (tests/support/vise_mock.luau: vise.log and vise.storage only) is installed
 before each test file, like the global VISE provides in game.
 
@@ -38,7 +41,8 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-LIB_DIR = ROOT / "mods" / "lib"
+MODS_DIR = ROOT / "mods"
+LIB_DIR = MODS_DIR / "lib"
 TESTS_DIR = ROOT / "tests"
 SUPPORT_DIR = TESTS_DIR / "support"
 SHIM = ROOT / "tools" / "luau" / "require_shim.luau"
@@ -142,6 +146,19 @@ def collect_modules():
     return modules, problems
 
 
+def collect_scripts():
+    """Map mod name -> (path, chunk name, source) for mods/<name>/<name>.luau; contract problems."""
+    scripts, problems = {}, []
+    for folder in sorted(p for p in MODS_DIR.iterdir() if p.is_dir() and p.name != "lib"):
+        path = folder / (folder.name + ".luau")
+        if not path.is_file():
+            continue
+        text, issues = read_source(path)
+        problems += ["%s %s" % (rel(path), i) for i in issues]
+        scripts[folder.name] = (path, "@scripts/%s.luau" % folder.name, text)
+    return scripts, problems
+
+
 def long_string(text):
     """Luau long-string literal holding text verbatim (the leading newline is dropped by Luau)."""
     level = 0
@@ -151,28 +168,31 @@ def long_string(text):
     return "[%s[\n%s]%s]" % (eq, text, eq)
 
 
-def bootstrap(modules, test_path, test_text, shim_text):
-    parts = ["local __VANTA_SOURCES = {"]
-    for name in sorted(modules):
-        _, chunk, text = modules[name]
-        parts.append("\t[ %s ] = { chunk = %s, src = %s }," % (
-            long_string(name), long_string(chunk), long_string(text)))
-    parts.append("}")
+def bootstrap(modules, scripts, test_path, test_text, shim_text):
+    parts = []
+    for table, entries in (("__VANTA_SOURCES", modules), ("__VANTA_SCRIPTS", scripts)):
+        parts.append("local %s = {" % table)
+        for name in sorted(entries):
+            _, chunk, text = entries[name]
+            parts.append("\t[ %s ] = { chunk = %s, src = %s }," % (
+                long_string(name), long_string(chunk), long_string(text)))
+        parts.append("}")
     parts.append("local __VANTA_TEST = { chunk = %s, src = %s }" % (
         long_string("@" + rel(test_path)), long_string(test_text)))
     parts.append("local __vanta_shim = (function()\n%s\nend)()" % shim_text)
     parts.append("__vanta_shim.install(__VANTA_SOURCES)")
+    parts.append("load_mod_script = __vanta_shim.script_loader(__VANTA_SCRIPTS)")
     parts.append('if __VANTA_SOURCES["vise_mock"] then vise = require("vise_mock").new() end')
     parts.append("return __vanta_shim.run_test(__VANTA_TEST)")
     return "\n".join(parts) + "\n"
 
 
-def run_test(luau, modules, shim_text, test_path, workdir, verbose):
+def run_test(luau, modules, scripts, shim_text, test_path, workdir, verbose):
     text, problems = read_source(test_path)
     if problems:
         return False, "%s %s" % (rel(test_path), "; ".join(problems))
     boot = Path(workdir) / (test_path.stem + "_bootstrap.luau")
-    boot.write_text(bootstrap(modules, test_path, text, shim_text), encoding="utf-8", newline="\n")
+    boot.write_text(bootstrap(modules, scripts, test_path, text, shim_text), encoding="utf-8", newline="\n")
     try:
         proc = subprocess.run([str(luau), str(boot)], capture_output=True, text=True,
                               encoding="utf-8", errors="replace", timeout=TIMEOUT_S, cwd=workdir)
@@ -219,6 +239,8 @@ def main(argv=None):
     print("luau: found in %s" % label)
 
     modules, problems = collect_modules()
+    scripts, script_problems = collect_scripts()
+    problems += script_problems
     for p in problems:
         print("contract: %s" % p)
     shim_text, shim_problems = read_source(SHIM)
@@ -236,7 +258,7 @@ def main(argv=None):
     failures = len(problems)
     with tempfile.TemporaryDirectory(prefix="vanta-luau-") as workdir:
         for test in tests:
-            ok, summary = run_test(luau, modules, shim_text, test, workdir, args.verbose)
+            ok, summary = run_test(luau, modules, scripts, shim_text, test, workdir, args.verbose)
             print(summary)
             failures += 0 if ok else 1
 

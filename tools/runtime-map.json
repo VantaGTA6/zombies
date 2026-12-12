@@ -3,6 +3,12 @@
   "deploy": [
     { "repo": "mods/vehicle-access/vehicle-access.luau", "install": "bin/scripts/vehicle-access.luau" },
     { "repo": "mods/lib/vanta_console.luau", "install": "bin/scripts/lib/vanta_console.luau" },
+    { "repo": "mods/vanta-inventory/vanta-inventory.luau", "install": "bin/scripts/vanta-inventory.luau" },
+    { "repo": "mods/lib/vanta_core.luau", "install": "bin/scripts/lib/vanta_core.luau" },
+    { "repo": "mods/lib/vanta_core/items.luau", "install": "bin/scripts/lib/vanta_core/items.luau" },
+    { "repo": "mods/lib/vanta_core/inventory.luau", "install": "bin/scripts/lib/vanta_core/inventory.luau" },
+    { "repo": "mods/lib/vanta_core/events.luau", "install": "bin/scripts/lib/vanta_core/events.luau" },
+    { "repo": "mods/lib/vanta_core/persistence.luau", "install": "bin/scripts/lib/vanta_core/persistence.luau" },
     { "repo": "probes/vehicle-nearby.luau", "install": "bin/scripts/.disabled/vehicle-nearby.luau" },
     { "repo": "probes/vehicle-traffic-sweep.luau", "install": "bin/scripts/.disabled/vehicle-traffic-sweep.luau" }
   ],

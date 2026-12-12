@@ -144,10 +144,11 @@ local function deep_copy(value: any): any
 	return copy
 end
 
-function mock.new(options: { max_storage_bytes: number?, echo: boolean? }?)
+function mock.new(options: { [string]: any }?)
 	local opts = options or {}
 	local max_bytes = opts.max_storage_bytes or DEFAULT_MAX_STORAGE_BYTES
-	local entries: { [string]: any } = {}
+	-- Shared with another mock through options.storage_box: a reloaded script keeps its file.
+	local box = opts.storage_box or { entries = {} }
 	local vise = { logs = {}, storage_frozen = false, writes = 0 }
 
 	local function store_bytes(candidate: { [string]: any }): number
@@ -170,7 +171,7 @@ function mock.new(options: { max_storage_bytes: number?, echo: boolean? }?)
 
 	function storage.get(key: string): any
 		check_key(key)
-		return deep_copy(entries[key])
+		return deep_copy(box.entries[key])
 	end
 
 	function storage.set(key: string, value: any): boolean
@@ -179,38 +180,38 @@ function mock.new(options: { max_storage_bytes: number?, echo: boolean? }?)
 			return false
 		end
 		if value == nil then
-			entries[key] = nil
+			box.entries[key] = nil
 			return true
 		end
 		local converted, err = to_data(value, 0, { n = 0 })
 		if err then
 			error("invalid argument #2 (" .. err .. ")", 2)
 		end
-		if entries[key] == nil then
+		if box.entries[key] == nil then
 			local count = 0
-			for _ in entries do
+			for _ in box.entries do
 				count += 1
 			end
 			if count >= MAX_KEYS then
 				return false
 			end
 		end
-		local candidate = table.clone(entries)
+		local candidate = table.clone(box.entries)
 		candidate[key] = converted
 		if store_bytes(candidate) > max_bytes then
 			return false
 		end
-		entries = candidate
+		box.entries = candidate
 		vise.writes += 1
 		return true
 	end
 
 	function storage.remove(key: string): boolean
 		check_key(key)
-		if vise.storage_frozen or entries[key] == nil then
+		if vise.storage_frozen or box.entries[key] == nil then
 			return false
 		end
-		entries[key] = nil
+		box.entries[key] = nil
 		return true
 	end
 
@@ -218,13 +219,13 @@ function mock.new(options: { max_storage_bytes: number?, echo: boolean? }?)
 		if vise.storage_frozen then
 			return false
 		end
-		table.clear(entries)
+		table.clear(box.entries)
 		return true
 	end
 
 	function storage.keys(): { string }
 		local keys = {}
-		for k in entries do
+		for k in box.entries do
 			table.insert(keys, k)
 		end
 		table.sort(keys)
@@ -234,14 +235,156 @@ function mock.new(options: { max_storage_bytes: number?, echo: boolean? }?)
 	-- Test-only: bytes the store would take on disk (estimate), and raw access to plant
 	-- corrupted values the way a hand-edited .data file would.
 	function storage._bytes(): number
-		return store_bytes(entries)
+		return store_bytes(box.entries)
 	end
 	function storage._plant(key: string, value: any)
-		entries[key] = value
+		box.entries[key] = value
 	end
 
 	vise.storage = storage
+	vise._storage_box = box
+	if opts.runtime then
+		mock.add_runtime(vise, opts)
+	end
 	return vise
+end
+
+-- Opt-in runtime pieces for testing a whole entry script (vise_mock.new({ runtime = true })):
+-- on_tick, on_unload, input, events and a scripted native table. Behaviour follows the
+-- VISE 0.4.0 Luau README and plugin.cpp:
+--   * vise.events: handlers get the payload only; the emitting script receives its own events;
+--     payloads are marshaled copies (strings <= 4 KiB); emit returns how many handlers ran.
+--     options.event_bus shares one bus between mocks, like two scripts in one VISE.
+--   * vise.native.call(name, sig, ...) runs vise.natives[name](sig, ...) and raises
+--     "not_found" for anything the test did not script, so an unexpected native fails loudly.
+-- Test drivers: vise._press(key) (seen by just_pressed on the next tick), vise._tick(dt),
+-- vise._unload(reason).
+local MAX_EVENT_STRING_BYTES = 4 * 1024
+
+function mock.new_event_bus()
+	return { subs = {}, next_token = 0 }
+end
+
+function mock.add_runtime(vise: any, opts: { [string]: any })
+	local tick_handlers, unload_handlers = {}, {}
+	local pressed, pressed_next = {}, {}
+	local bus = opts.event_bus or mock.new_event_bus()
+	vise.natives = {}
+	vise.native_calls = {}
+
+	function vise.on_tick(fn)
+		assert(type(fn) == "function", "vise.on_tick expects a function")
+		table.insert(tick_handlers, fn)
+	end
+
+	function vise.on_unload(fn)
+		assert(type(fn) == "function", "vise.on_unload expects a function")
+		assert(#unload_handlers < 8, "vise.on_unload: at most eight handlers")
+		table.insert(unload_handlers, fn)
+	end
+
+	vise.input = {
+		just_pressed = function(key: any): boolean
+			return pressed[string.upper(tostring(key))] == true
+		end,
+		is_down = function(key: any): boolean
+			return pressed[string.upper(tostring(key))] == true
+		end,
+	}
+
+	vise.native = {
+		available = function(): boolean
+			return opts.natives_available ~= false
+		end,
+		handle_valid = function(h: any): boolean
+			return type(h) == "string" and #h == 16 and h ~= string.rep("\0", 16)
+		end,
+		call = function(target: string, sig: string, ...: any): ...any
+			table.insert(vise.native_calls, target)
+			local handler = vise.natives[target]
+			if handler == nil then
+				error("vise.native.call failed: not_found (" .. tostring(target) .. ")", 2)
+			end
+			return handler(sig, ...)
+		end,
+	}
+
+	vise.events = {
+		on = function(name: string, fn: (any) -> ()): number
+			assert(type(name) == "string" and #name > 0 and #name <= 128, "event name must be 1..128 bytes")
+			assert(type(fn) == "function", "event handler must be a function")
+			bus.next_token += 1
+			table.insert(bus.subs, { token = bus.next_token, name = name, fn = fn, owner = vise })
+			return bus.next_token
+		end,
+		off = function(token: number): boolean
+			for i, sub in bus.subs do
+				if sub.token == token and sub.owner == vise then
+					table.remove(bus.subs, i)
+					return true
+				end
+			end
+			return false
+		end,
+		emit = function(name: string, payload: any?): number
+			assert(type(name) == "string" and #name > 0 and #name <= 128, "event name must be 1..128 bytes")
+			if payload ~= nil then
+				local _, err = to_data(payload, 0, { n = 0 })
+				if err then
+					error("invalid argument #2 (" .. err .. ")", 2)
+				end
+				local function check_strings(v: any)
+					if type(v) == "string" and #v > MAX_EVENT_STRING_BYTES then
+						error("invalid argument #2 (string exceeds size limit)", 4)
+					elseif type(v) == "table" then
+						for _, x in v do
+							check_strings(x)
+						end
+					end
+				end
+				check_strings(payload)
+			end
+			local delivered = 0
+			for _, sub in table.clone(bus.subs) do
+				if sub.name == name then
+					local ok, err = pcall(sub.fn, deep_copy(payload))
+					if not ok then
+						sub.owner.log("event handler error on " .. name .. ": " .. tostring(err))
+					end
+					delivered += 1
+				end
+			end
+			return delivered
+		end,
+	}
+
+	function vise._press(key: string)
+		pressed_next[string.upper(key)] = true
+	end
+
+	function vise._tick(dt: number?)
+		pressed, pressed_next = pressed_next, {}
+		for _, fn in tick_handlers do
+			fn(dt or 1 / 60)
+		end
+		pressed = {}
+	end
+
+	function vise._unload(reason: string?)
+		for i = #unload_handlers, 1, -1 do
+			local ok, err = pcall(unload_handlers[i], reason or "removed")
+			if not ok then
+				vise.log("unload handler error: " .. tostring(err))
+			end
+		end
+		table.clear(unload_handlers)
+		table.clear(tick_handlers)
+		for i = #bus.subs, 1, -1 do
+			if bus.subs[i].owner == vise then
+				table.remove(bus.subs, i)
+			end
+		end
+	end
 end
 
 return mock
