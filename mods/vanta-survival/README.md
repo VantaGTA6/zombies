@@ -20,7 +20,7 @@ Hunger and thirst for the player (T-502).
    |---|---|
    | `water_bottle` | thirst −40 |
    | `canned_food` | hunger −35, thirst +5 |
-   | `bandage` | health: **not applied yet** (see Health) |
+   | `bandage` | health +25 % of max, only with `CONFIG.bandage_heals` (off; see Health) |
 
    This script only listens for `vanta_inventory:item_consumed` from the player's inventory. It
    never changes an inventory, and the owner's logic is untouched. Unknown items and other
@@ -35,35 +35,67 @@ settled, a page or HUD can listen for `vanta_survival:state`.
 
 ## Health
 
-The bandage's health effect is **not implemented**. The evidence (T-502 `native-evidence` card)
-is:
+The Manager's decision for T-502 is option (a): the bandage heals through a health read and a
+health write, behind `CONFIG.bandage_heals`, which is **off** by default.
 
-- **No single native can heal by an amount.** `ENTITY::SET_ENTITY_HEALTH`
-  (`0x742054EA53D89812`, `h,i32,h,b,b->`, static) sets an absolute value. "+N" also needs
-  `ENTITY::GET_ENTITY_HEALTH` (`0x158C3F087DC97878`, `h->i32`, static).
-- **That is two health natives**, over the task's limit of one.
-- **No ped health native has a ledger row or has run in game.** Ped health is an integer whose
-  scale and death threshold are unknown. Vehicle health is 0..1 (L-007), but that does not carry
-  over to peds.
-- **A set-only bandage could lower the player's health**, because it can't know the current value.
+- **Off (default):** the bandage changes nothing and logs `used bandage: heal skipped (switch
+  off)`. No native is called.
+- **On:** the use is queued, and on the next tick the script does the following:
+  - reads the player ped, its health and its max health;
+  - computes current + 25 % of max (at least 1), capped at max;
+  - sets that value.
 
-The handoff (`management/handoffs/T-502.md`) has a read-only probe for the runtime owner to run
-first, and the decision for the Manager.
+  The read and the write happen on the same tick, from the value just read.
+
+  | Case | Result |
+  |---|---|
+  | health already at max | no write; logs `heal not needed: health H of M`, notice "Already at full health." |
+  | health 0 or below, a failed or non-integer read, max ≤ 0, or no valid ped | no write; logs `heal not applied: …`, notice "The bandage did not help." |
+  | a refused write | logged the same way |
+  | success | logs `healed: health A -> B of M`, notice "Bandaged." |
+
+  Two bandages used on one tick add their shares, up to 100 %.
+- The value written is never 0 or below, and never above the max read on that tick.
+- A bandage whose heal fails is still used up. The inventory removed it before announcing the
+  use, and this script never gives items back.
+- **Evidence:** the signatures are `static` (T-502 `native-evidence` card). No ped health native
+  has a ledger row, and ped health is an integer of unknown scale, which is why the heal is a
+  share of the max. Vehicle health is 0..1 (L-007), and that does not carry over to peds.
+- **Before switching it on:** the runtime owner runs the probe in `management/handoffs/T-502.md`.
+  The switch goes on only after that probe gives a ledger row.
 
 ## Keys and settings
 
 No keys. Settings are in the `CONFIG` table at the top of the script: the two rates per minute,
-`max_step`, and `save_interval`. Effects are in `EFFECTS`, and levels and their notices are in
+`max_step`, `save_interval`, and `bandage_heals` (off). Effects are in `EFFECTS`, and levels and their notices are in
 `LEVELS`.
 
 ## Natives used
 
 | Native | Signature | Ledger row | Level |
 |---|---|---|---|
-| none | — | — | the script never calls `vise.native`, so it cannot crash the game through a native |
+| none with `bandage_heals` off (default) | — | — | no `vise.native` call at all |
+| `PLAYER::PLAYER_PED_ID` | `->h` | none of its own; same use as `vanta-inventory` | static |
+| `ENTITY::GET_ENTITY_HEALTH` (`0x158C3F087DC97878`) | `h->i32` | none | static (xcheck verified-high) |
+| `ENTITY::GET_ENTITY_MAX_HEALTH` (`0x92E8F3C3EA28A89F`) | `h,b->i32` (`false`) | none | static (repo signature, verified-high) |
+| `ENTITY::SET_ENTITY_HEALTH` (`0x742054EA53D89812`) | `h,i32,h,b,b->` (ped, value, empty 16-byte handle, `false`, `false`) | none | static (xcheck verified-medium); **unvalidated** |
 
-`vise.mods.restore_all` is answered with a log line only (`restore_all: nothing to restore`),
-because the script changes nothing in the game.
+The last four run only with `bandage_heals` on, only on the tick, each in `pcall`. The ped handle
+is checked with `vise.native.handle_valid`.
+
+There is no `ENTITY::DOES_ENTITY_EXIST` check (MOD-CONTRACT rule 3 asks for one before
+mutating). The handle comes from `PLAYER_PED_ID` on the same tick, as in `vanta-inventory`, and the
+health read just before the write fails on a bad entity, so the write is skipped. Adding that
+check would add a fifth native with no evidence.
+
+The probe in the handoff tests the exact argument set before the switch goes on, including the
+empty instigator (16 zero bytes). VISE 0.4.0 accepts any 16-byte string for `h`
+(`plugin.cpp:1824`). Whether the game accepts a null instigator is not shown: the upstream
+trainer passes one.
+
+`vise.mods.restore_all` is answered with a log line only (`restore_all: nothing to restore`).
+The script leaves nothing to put back: a bandage heal is a one-off write to health, not a
+state that stays changed.
 
 ## Requirements and conflicts
 
@@ -83,19 +115,20 @@ because the script changes nothing in the game.
 
 ## How to test
 
-Offline: `python -I tools/run_luau_tests.py vanta-survival`. There are 17 cases:
+Offline: `python -I tools/run_luau_tests.py vanta-survival`. There are 21 cases:
 
 - the model: rates, levels, clamping, NaN, records and bad records;
 - the script: load, no natives, levels over play time, long gaps, items through the inventory event, ignored payloads, the bandage, reload, saving interval, corrupt and newer records, a refused save and its retry, the query event, an error in the tick or in a handler, and
-`restore_all`.
+`restore_all`, and the bandage heal with scripted natives (share of max, cap, no write at full
+health, never on a dead player or a bad read, a refused write).
 
 In game: the step-by-step script is in `management/handoffs/T-502.md`. Every line starts with
 `[vanta-survival]`. The lines to expect:
 
-- `ready v0.1.0 (hunger 0% fine, thirst 0% fine)`
+- `ready v0.1.0 (hunger 0% fine, thirst 0% fine, bandage heals off)`
 - `thirst fine -> thirsty (50%, time)`, then `notice: You are getting thirsty.`
 - `used water_bottle: thirst 10%`, then `notice: Thirst 10%.`
-- `used bandage: health not applied (no health native yet)`
+- `used bandage: heal skipped (switch off)`
 - `unloaded (reload)`
 
 ## Known limits and unknowns
@@ -103,7 +136,7 @@ In game: the step-by-step script is in `management/handoffs/T-502.md`. Every lin
 - Nothing has run in game.
 - Whether the script tick runs while the game is paused is unknown. If it does, stats rise during a pause.
 - Death and respawn do not reset the stats. Detecting death would need a native.
-- Being starving or dehydrated has no effect beyond notices. A health effect waits for the decision above.
+- Being starving or dehydrated has no effect beyond notices (no damage).
 - Rates are per real minute of play, not per in-game hour.
 - Notices are written from the next tick, so a `notice:` line follows its `used …` line by one
   tick.
