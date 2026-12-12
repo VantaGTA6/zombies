@@ -111,7 +111,7 @@ t.test("loot rolls are seeded, valid and cover the table", function()
 		end
 	end
 	t.truthy(different, "different containers roll differently")
-	t.eq(seen, { water_bottle = true, canned_food = true, bandage = true, scrap = true })
+	t.eq(seen, { water_bottle = true, canned_food = true, bandage = true, scrap = true, jerry_can = true, repair_kit = true })
 end)
 
 t.test("the page places a test container at the player and saves it", function()
@@ -566,6 +566,8 @@ t.test("ui = \"menu\": a vise-menu page through menu_bridge, no ui_kit", functio
 		"Canned Food x0  0.0",
 		"Bandage x0  0.0",
 		"Scrap Metal x0  0.0",
+		"Jerry Can x0  0.0",
+		"Repair Kit x0  0.0",
 		"Place Test Container Here",
 		"Remove Test Containers",
 	})

@@ -1,4 +1,4 @@
-# Vanta Inventory — v0.2.0
+# Vanta Inventory — v0.2.1
 
 **Status:** prototype (offline tests pass; not yet run in game) · **Target:** build 1.0.2.1,
 VISE 0.4.0
@@ -66,6 +66,12 @@ bridge rewrites the whole file (see `mods/lib/vanta_console.luau`), so this page
 Settings: the `CONFIG` table at the top of the script (page mode, slots, weight, optional keys, prompt range
 and release, scan interval, container cap, world seed, save retry interval, item rows shown). Items in `ITEMS`, loot in `LOOT_TABLES`.
 
+**Item registry.** This script owns the item definitions: water bottle, canned food, bandage,
+scrap metal, and for `vanta-fuel` (T-501, ids agreed with S3) jerry can and repair kit. Both are
+consumable, so using one from the page sends `item_consumed`, and `vanta-fuel` applies it or gives
+it back. `roadside` drops each of them at weight 1 out of 14. `vanta-survival` gives water and
+food their effects.
+
 ## Natives used
 
 | Native | Signature | Ledger row | Level |
@@ -127,7 +133,7 @@ modes).
 
 In game (offline story mode, a disposable save; godmode state recorded): the step-by-step script
 with the expected `vise.log` lines is in `management/handoffs/T-401.md`. Every line of this mod
-starts with `[vanta-inventory]`: `ready v0.2.0`, `container p1 placed at …`, `container p1 rolled
+starts with `[vanta-inventory]`: `ready v0.2.1`, `container p1 placed at …`, `container p1 rolled
 roadside: …`, `container p1 looted: took …`, `used 1 water_bottle (… left)`, `unloaded (reload)`.
 
 ## Known limits and unknowns
