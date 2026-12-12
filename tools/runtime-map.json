@@ -7,6 +7,7 @@
     { "repo": "mods/vanta-fuel/vanta-fuel.luau", "install": "bin/scripts/vanta-fuel.luau" },
     { "repo": "mods/vanta-survival/vanta-survival.luau", "install": "bin/scripts/vanta-survival.luau" },
     { "repo": "mods/vanta-dealer/vanta-dealer.luau", "install": "bin/scripts/vanta-dealer.luau" },
+    { "repo": "mods/vanta-crafting/vanta-crafting.luau", "install": "bin/scripts/vanta-crafting.luau" },
     { "repo": "mods/lib/vanta_core.luau", "install": "bin/scripts/lib/vanta_core.luau" },
     { "repo": "mods/lib/vanta_core/items.luau", "install": "bin/scripts/lib/vanta_core/items.luau" },
     { "repo": "mods/lib/vanta_core/inventory.luau", "install": "bin/scripts/lib/vanta_core/inventory.luau" },
@@ -19,5 +20,5 @@
     "vehicle-access.json": ["enabled"],
     "super_powers.json": ["enabled", "god_protection"]
   },
-  "log_prefixes": ["[vehicle-access]", "[console] [vehicle-access]", "[vanta-inventory]", "[vanta-survival]", "[vanta-fuel]", "[vanta-dealer]"]
+  "log_prefixes": ["[vehicle-access]", "[console] [vehicle-access]", "[vanta-inventory]", "[vanta-survival]", "[vanta-fuel]", "[vanta-dealer]", "[vanta-crafting]"]
 }
