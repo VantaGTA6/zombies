@@ -36,7 +36,8 @@ local CONFIG = {
 	first_delay = 300, -- seconds after load before the first timed drop
 	interval = 900, -- seconds from the end of a drop to the next announcement
 	lifetime = 900, -- seconds a drop stays, from its announcement
-	near_extend = 60, -- seconds added when the time runs out with the player at the drop
+	near_extend = 60, -- seconds added when the time runs out with the player at a drop that holds loot
+	max_extensions = 5, -- at most this many near_extend in one drop
 	near_range = 15, -- metres: "at the drop" for near_extend
 	min_distance = 80, -- metres from the player, for timed drops
 	max_distance = 200,
@@ -140,11 +141,12 @@ function Model.to_saved(drop: any, next_n: number): any
 end
 
 -- Returns the saved drop (or nil) and the next drop number; anything malformed is dropped.
-function Model.parse_saved(raw: any, max_left: number): (any, number)
+-- Without a saved counter, numbering starts at `fresh_n` (default 1).
+function Model.parse_saved(raw: any, max_left: number, fresh_n: number?): (any, number)
 	if type(raw) ~= "table" then
-		return nil, 1
+		return nil, fresh_n or 1
 	end
-	local next_n = 1
+	local next_n = fresh_n or 1
 	if type(raw.next_n) == "number" and raw.next_n == math.floor(raw.next_n) and raw.next_n >= 1 and raw.next_n < 1e9 then
 		next_n = raw.next_n
 	end
@@ -206,7 +208,8 @@ local function player_position(): (number?, number?, number?)
 	return x, y, z
 end
 
--- A token per load, so an answer to a request made before a reload never matches a new one.
+-- A token per load, so an answer to a request made before a reload practically never matches a
+-- new one (24 bits of process clock plus a table address).
 local LOAD_TOKEN = (string.match(tostring({}), "(%x%x%x%x%x%x)$") or "0") .. (function(): string
 	local ok, c = pcall(function()
 		return os.clock()
@@ -228,9 +231,13 @@ local clock = 0.0
 local drop: any = nil
 local next_n = 1
 do
+	-- Without a saved counter (first run, or .data\vanta-drops.json lost while vanta-inventory kept
+	-- its crate records), numbering starts from a load-derived base, so a new drop does not take
+	-- the id of an old crate record.
+	local fresh_n = 1 + (tonumber(string.sub(LOAD_TOKEN, 1, 6), 16) or 0) % 900000
 	local ok, raw = pcall(vise.storage.get, "drops")
 	if ok then
-		drop, next_n = Model.parse_saved(raw, CONFIG.lifetime)
+		drop, next_n = Model.parse_saved(raw, CONFIG.lifetime, if raw == nil then fresh_n else nil)
 		if drop then
 			log(string.format("resumed %s (%s, %ds left)", drop.id, drop.phase, math.floor(drop.left)))
 		end
@@ -239,7 +246,8 @@ end
 local timer = CONFIG.first_delay -- seconds until the next timed drop (when none is active)
 local remind_timer = CONFIG.remind_interval
 local save_timer = CONFIG.save_interval
-local extended_logged = false
+local extensions = 0
+local suspended = false -- after restore_all: no marker and no prop until the next drop
 
 -- Container of the landed drop in vanta-inventory:
 --   "none" (not asked), "pending" (asked, waiting), "present", "absent" (no answer: marker prompt),
@@ -273,7 +281,7 @@ end)
 
 local emptied: { [string]: boolean } = {}
 vise.events.on("vanta_inventory:container_emptied", function(ev)
-	if type(ev) == "table" and type(ev.id) == "string" then
+	if type(ev) == "table" and drop ~= nil and ev.id == drop.id then
 		emptied[ev.id] = true
 	end
 end)
@@ -283,14 +291,16 @@ vise.events.on("vise.mods.restore_all", function()
 end)
 
 -- Sends one request; returns its id, or nil when nobody listens.
-local function send(op: string, payload: any): string?
+local function send(op: string, payload: any, quiet: boolean?): string?
 	next_request += 1
 	local id = PREFIX .. LOAD_TOKEN .. ":" .. next_request
 	payload.request = id
 	local ok, delivered = pcall(vise.events.emit, "vanta_inventory:" .. op, payload)
 	if not ok or delivered == 0 then
-		log(string.format("%s %s not delivered (%s)", op, tostring(payload.id),
-			if ok then "no vanta-inventory listening" else tostring(delivered)))
+		if not quiet then
+			log(string.format("%s %s not delivered (%s)", op, tostring(payload.id),
+				if ok then "no vanta-inventory listening" else tostring(delivered)))
+		end
 		return nil
 	end
 	return id
@@ -318,6 +328,11 @@ local function prop_delete()
 			ok, err = call("OBJECT::DELETE_OBJECT", "h->", h)
 		end
 		log("prop delete " .. (if ok then "returned" else "raised: " .. tostring(err)))
+		if not ok then
+			-- The object may still be there: never make another one this session.
+			prop_disabled = true
+			log("prop off: the delete raised; the object may remain until the save is reloaded")
+		end
 	end
 	if CONFIG.prop_model then
 		call("STREAMING::SET_MODEL_AS_NO_LONGER_NEEDED", "u64->", CONFIG.prop_model)
@@ -326,7 +341,7 @@ local function prop_delete()
 end
 
 local function prop_update()
-	if not CONFIG.prop or prop_disabled or drop == nil or drop.phase ~= "landed" then
+	if not CONFIG.prop or prop_disabled or suspended or drop == nil or drop.phase ~= "landed" then
 		return
 	end
 	local model = CONFIG.prop_model
@@ -346,6 +361,9 @@ local function prop_update()
 	elseif prop.phase == "loading" then
 		local ok, loaded = call("STREAMING::HAS_MODEL_LOADED", "u64->b", model)
 		if ok and loaded == true then
+			-- UNVERIFIED argument values: the signature is contested (list-signature-differs) and
+			-- only isNetwork, bScriptHostObj, unused and dynamic are named; the values here and the
+			-- three trailing slots (0) are guesses for probes/prop-probe.luau to confirm.
 			local okc, ret = call("OBJECT::CREATE_OBJECT", "u64,v3,b,b,i32,b,i32,u64,i32->u64",
 				model, drop.x, drop.y, drop.z, false, true, 0, false, 0, "0x0000000000000000", 0)
 			if okc and type(ret) == "string" and vise.native.handle_valid(ret) then
@@ -354,7 +372,12 @@ local function prop_update()
 			else
 				prop.phase = "made"
 				prop_disabled = true
-				log("prop off: CREATE_OBJECT " .. (if okc then "gave no handle" else "raised") .. " (" .. tostring(ret) .. ")")
+				if okc then
+					log("prop off: LEAK? CREATE_OBJECT gave no handle (" .. tostring(ret) .. "); an object may be "
+						.. "visible at the drop and cannot be deleted; reload the save to clear it")
+				else
+					log("prop off: CREATE_OBJECT raised (" .. tostring(ret) .. ")")
+				end
 			end
 		elseif not ok or clock - prop.since > CONFIG.prop_load_timeout then
 			prop_disabled = true
@@ -377,7 +400,7 @@ local function marker_remove()
 end
 
 local function marker_update(px: number, py: number, pz: number)
-	if not Prompt or drop == nil or drop.phase ~= "landed" or (container ~= "absent" and container ~= "refused") then
+	if not Prompt or suspended or drop == nil or drop.phase ~= "landed" or (container ~= "absent" and container ~= "refused") then
 		marker_remove()
 		return
 	end
@@ -403,7 +426,8 @@ end
 -- Drop lifecycle -------------------------------------------------------------------------------
 
 local function ask_container()
-	local id = send("add_container", { id = drop.id, x = drop.x, y = drop.y, z = drop.z, loot = loot_in_use })
+	local id = send("add_container", { id = drop.id, x = drop.x, y = drop.y, z = drop.z, loot = loot_in_use },
+		container == "absent")
 	reassert_timer = CONFIG.reassert_interval
 	if id then
 		add_wait = { id = id, at = clock }
@@ -420,7 +444,7 @@ local function start_drop(px: number, py: number, distance_min: number, distance
 	local x, y = Model.pick_point(px, py, rand, distance_min, distance_max)
 	drop = Model.new_drop(next_n, x, y, CONFIG.lifetime)
 	next_n += 1
-	container, add_wait, loot_in_use, extended_logged = "none", nil, CONFIG.loot, false
+	container, add_wait, loot_in_use, extensions, suspended = "none", nil, CONFIG.loot, 0, false
 	remind_timer = CONFIG.remind_interval
 	log(string.format("DROP %s announced (%s) at %.2f %.2f, %d m from the player", drop.id, why, x, y,
 		math.floor(Model.horizontal(px, py, x, y) + 0.5)))
@@ -444,7 +468,7 @@ local function end_drop(reason: string)
 	elseif reason == "looted" then
 		notify("Supply drop emptied.")
 	end
-	drop, container, add_wait = nil, "none", nil
+	drop, container, add_wait, suspended = nil, "none", nil, false
 	timer = CONFIG.interval
 	emptied[d.id] = nil
 	save()
@@ -476,6 +500,15 @@ local function handle_answers()
 					if a.ok then "made" else "already there", loot_in_use))
 			end
 			container = "present"
+		elseif container == "present" then
+			-- a re-ask refused while the container exists: keep it (no marker next to a real container)
+			log(drop.id .. ": re-ask answered " .. tostring(a.code) .. "; container kept")
+		elseif a.code == "busy" then
+			-- vanta-inventory is still deleting an old record of this id; asked again later
+			if container ~= "absent" then
+				log(drop.id .. ": vanta-inventory busy with this id; marker prompt until it takes it")
+			end
+			container = "absent"
 		elseif a.code == "unknown_loot" and loot_in_use ~= CONFIG.fallback_loot then
 			log(string.format("%s: vanta-inventory has no loot table %s; asking with %s", drop.id, loot_in_use,
 				CONFIG.fallback_loot))
@@ -528,7 +561,8 @@ local function restore_all()
 	restore_requested = false
 	marker_remove()
 	prop_delete()
-	log("restore_all: prompt and prop removed")
+	suspended = drop ~= nil
+	log("restore_all: prompt and prop removed" .. (if suspended then " until the next drop (its container stays in vanta-inventory)" else ""))
 end
 
 local function update(dt: number)
@@ -580,12 +614,12 @@ local function update(dt: number)
 		return
 	end
 	if Model.step(drop, dt) then
-		if drop.phase == "landed" and Model.distance(px, py, pz, drop.x, drop.y, drop.z) <= CONFIG.near_range then
+		if drop.phase == "landed" and container == "present" and extensions < CONFIG.max_extensions
+			and Model.distance(px, py, pz, drop.x, drop.y, drop.z) <= CONFIG.near_range then
+			extensions += 1
 			drop.left = CONFIG.near_extend
-			if not extended_logged then
-				extended_logged = true
-				log(drop.id .. ": time ran out with the player at the drop; extended")
-			end
+			log(string.format("%s: time ran out with the player at the drop; extended (%d/%d)", drop.id,
+				extensions, CONFIG.max_extensions))
 		else
 			end_drop("expired")
 			return
@@ -646,11 +680,11 @@ end)
 -- the drop is saved and resumes at the next launch.
 vise.on_unload(function(reason: string)
 	if reason == "removed" and drop then
-		pcall(end_drop, "script removed")
+		pcall(end_drop, "script removed") -- also removes the marker and the prop
 	else
 		pcall(save)
 	end
-	if reason ~= "shutdown" then
+	if reason ~= "shutdown" and drop then
 		pcall(marker_remove)
 		pcall(prop_delete)
 	end

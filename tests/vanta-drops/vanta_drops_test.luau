@@ -1,6 +1,7 @@
 -- mods/vanta-drops/vanta-drops.luau run whole: the vise mock, the prompt_helpers stand-in, two
 -- scripted natives and a fake vanta-inventory with the container events proposed to S2
--- (add_container / remove_container answered on vanta_inventory:result, container_emptied out).
+-- of vanta-inventory v0.3.0 (S2, 3ac4679): add_container / remove_container answered on
+-- vanta_inventory:result, container_emptied out (also right after re-adding an empty crate).
 local t = require("testkit")
 local vise_mock = require("vise_mock")
 local Prompt = require("prompt_helpers")
@@ -22,7 +23,11 @@ local function install_inventory(v: any)
 			return
 		end
 		local ok, code = true, nil
-		if not inv.tables[req.loot] then
+		if type(req.id) ~= "string" or #req.id > 32 or not string.match(req.id, "^drop_[a-z0-9_]+$") then
+			ok, code = false, "bad_request"
+		elseif inv.busy then
+			ok, code = false, "busy"
+		elseif not inv.tables[req.loot] then
 			ok, code = false, "unknown_loot"
 		elseif inv.refuse then
 			ok, code = false, inv.refuse
@@ -31,7 +36,11 @@ local function install_inventory(v: any)
 		else
 			inv.containers[req.id] = { x = req.x, y = req.y, z = req.z, loot = req.loot }
 		end
-		v.events.emit("vanta_inventory:result", { op = "add_container", ok = ok, code = code, request = req.request })
+		v.events.emit("vanta_inventory:result", { op = "add_container", ok = ok, code = code, id = req.id,
+			request = req.request })
+		if ok and inv.empty_crates[req.id] then
+			v.events.emit("vanta_inventory:container_emptied", { id = req.id })
+		end
 	end)
 	v.events.on("vanta_inventory:remove_container", function(req)
 		table.insert(inv.log, "remove " .. req.id)
@@ -46,9 +55,11 @@ local function boot(box: any?, keep: boolean?, no_inventory: boolean?)
 	if not keep then
 		world = { x = 10, y = 20, z = 5, ok = true }
 		notices = {}
-		inv = { containers = {}, tables = { supply = true, roadside = true }, log = {} }
+		inv = { containers = {}, tables = { supply = true, roadside = true }, log = {}, empty_crates = {} }
 	end
-	vise = vise_mock.new({ runtime = true, storage_box = box })
+	-- A saved counter, so ids are drop_1, drop_2... (without one, numbering starts from a
+	-- load-derived base: see the test of that)
+	vise = vise_mock.new({ runtime = true, storage_box = box or { entries = { drops = { next_n = 1 } } } })
 	vise.gameui = { notice = function(_, _, body)
 		table.insert(notices, body)
 		return #notices
@@ -203,7 +214,7 @@ t.test("time running out at a landed drop extends it; away it ends", function()
 	d.left = 0.5
 	tick(1)
 	t.eq(mod.state().drop.left, mod.CONFIG.near_extend)
-	t.truthy(has_log("extended"))
+	t.truthy(has_log("extended (1/5)"))
 	world.x = 1000
 	mod.state().drop.left = 0.5
 	tick(1)
@@ -307,7 +318,7 @@ t.test("nothing advances while the player position is unknown", function()
 end)
 
 t.test("a reload resumes the landed drop with the same id", function()
-	local box = { entries = {} }
+	local box = { entries = { drops = { next_n = 1 } } }
 	boot(box)
 	landed_drop()
 	vise._unload("reload")
@@ -326,7 +337,7 @@ t.test("a reload resumes the landed drop with the same id", function()
 end)
 
 t.test("removing the script ends the drop and its container", function()
-	local box = { entries = {} }
+	local box = { entries = { drops = { next_n = 1 } } }
 	boot(box)
 	landed_drop()
 	vise._unload("removed")
@@ -336,7 +347,7 @@ t.test("removing the script ends the drop and its container", function()
 end)
 
 t.test("shutdown keeps the drop for the next launch without natives", function()
-	local box = { entries = {} }
+	local box = { entries = { drops = { next_n = 1 } } }
 	boot(box)
 	press()
 	local calls = #vise.native_calls
@@ -423,7 +434,25 @@ t.test("prop on: a create that gives no handle turns the prop off", function()
 	landed_drop()
 	tick(4)
 	t.eq(calls, { "request", "create 35 20 5" })
-	t.truthy(has_log("prop off: CREATE_OBJECT gave no handle"))
+	t.truthy(has_log("prop off: LEAK? CREATE_OBJECT gave no handle"))
+	mod.CONFIG.prop, mod.CONFIG.prop_model = false, nil
+end)
+
+t.test("prop on: a delete that raises turns the prop off, so no second object", function()
+	boot()
+	mod.CONFIG.prop, mod.CONFIG.prop_model = true, MODEL
+	local calls = script_prop(OBJ)
+	vise.natives["OBJECT::DELETE_OBJECT"] = function()
+		error("vise.native.call failed: fault")
+	end
+	landed_drop()
+	tick(2)
+	vise.events.emit("vanta_inventory:container_emptied", { id = "drop_1" })
+	tick(1)
+	t.truthy(has_log("prop off: the delete raised"))
+	landed_drop() -- drop_2
+	tick(4)
+	t.eq(calls, { "request", "create 35 20 5", "release" })
 	mod.CONFIG.prop, mod.CONFIG.prop_model = false, nil
 end)
 
@@ -437,6 +466,91 @@ t.test("prop on without a model: logged once, no native", function()
 		t.truthy(name == "PLAYER::PLAYER_PED_ID" or name == "ENTITY::GET_ENTITY_COORDS", name)
 	end
 	mod.CONFIG.prop = false
+end)
+
+t.test("extensions stop at the cap", function()
+	boot()
+	landed_drop()
+	for _ = 1, mod.CONFIG.max_extensions do
+		mod.state().drop.left = 0.5
+		tick(1)
+		t.truthy(mod.state().drop ~= nil)
+	end
+	mod.state().drop.left = 0.5
+	tick(1)
+	t.eq(mod.state().drop, nil)
+	t.truthy(has_log("DROP drop_1 ended: expired"))
+end)
+
+t.test("a drop with no loot is not extended", function()
+	boot(nil, false, true)
+	local d = landed_drop()
+	world.x, world.y, world.z = d.x, d.y, d.z
+	d.left = 0.5
+	tick(1)
+	t.eq(mod.state().drop, nil)
+end)
+
+t.test("busy: marker until vanta-inventory takes the id", function()
+	boot()
+	inv.busy = true
+	landed_drop()
+	t.eq(mod.state().container, "absent")
+	t.truthy(has_log("busy with this id"))
+	inv.busy = false
+	tick(math.ceil(mod.CONFIG.reassert_interval / 0.5) + 1)
+	t.eq(mod.state().container, "present")
+end)
+
+t.test("a re-ask refused while the container exists keeps it", function()
+	boot()
+	landed_drop()
+	inv.busy = true
+	tick(math.ceil(mod.CONFIG.reassert_interval / 0.5) + 1)
+	t.eq(mod.state().container, "present")
+	t.truthy(has_log("re-ask answered busy; container kept"))
+	t.eq(mod.state().marker, nil)
+end)
+
+t.test("re-adding a drop whose crate is already empty ends it", function()
+	local box = { entries = { drops = { next_n = 1 } } }
+	boot(box)
+	landed_drop()
+	vise._unload("reload")
+	inv.containers = {} -- vanta-inventory reloaded too
+	inv.empty_crates.drop_1 = true
+	boot(box, true)
+	tick(2)
+	t.eq(mod.state().drop, nil)
+	t.truthy(has_log("DROP drop_1 ended: looted"))
+end)
+
+t.test("restore_all keeps the marker and prop away until the next drop", function()
+	boot(nil, false, true)
+	local d = landed_drop()
+	world.x, world.y, world.z = d.x, d.y, d.z
+	tick(1)
+	t.truthy(mod.state().marker ~= nil)
+	vise.events.emit("vise.mods.restore_all", nil)
+	tick(4)
+	t.eq(mod.state().marker, nil)
+	t.truthy(has_log("until the next drop"))
+end)
+
+t.test("without a saved counter, ids start from a load-derived base", function()
+	boot({ entries = {} })
+	press()
+	local id = mod.state().drop.id
+	t.truthy(string.match(id, "^drop_%d+$") ~= nil, id)
+	t.truthy(#id <= 32)
+	local box = { entries = {} }
+	boot(box)
+	press()
+	local first = mod.state().drop.id
+	vise._unload("reload")
+	boot(box, true)
+	t.eq(mod.state().drop.id, first) -- resumed with the same id; the saved counter is used from now on
+	t.eq(mod.state().next_n, tonumber(string.match(first, "%d+")) + 1)
 end)
 
 return t.finish()

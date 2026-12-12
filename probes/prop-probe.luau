@@ -33,6 +33,9 @@
 -- each call is written to storage before it runs ("inflight"), so a leftover record on the next
 -- load names the call that took the game down (probes/README.md protocol); on "reload" or
 -- "removed" an object not yet confirmed deleted is deleted once more.
+-- No repeat: after a crash, or after a run that made an object it did not confirm deleted, the
+-- probe HALTS on every launch (records "inflight" / "created" kept in .data\prop-probe.json) until
+-- the owner has recorded the result, changed one setting and deleted that file.
 
 -- Settings (the owner edits these, one variable per launch) -----------------------------------
 local MODEL: string? = nil -- "0x%016X" hash string, or set MODEL_NAME; must come from a source
@@ -54,10 +57,20 @@ local function log(msg: string)
 	vise.log("[prop-probe] " .. msg)
 end
 
+local halted = false
 local leftover = vise.storage.get("inflight")
 if type(leftover) == "string" then
+	-- Kept on purpose: the same call is not repeated until the owner deletes .data\prop-probe.json.
 	log("CRASHED on previous launch during: " .. leftover)
-	vise.storage.remove("inflight")
+	halted = true
+end
+local made_before = vise.storage.get("created")
+if made_before ~= nil then
+	log("a previous run created an object not confirmed deleted (" .. tostring(made_before) .. ")")
+	halted = true
+end
+if halted then
+	log("HALTED: record the result, change one setting, delete .data\\prop-probe.json, then reload")
 end
 
 local function guarded(label: string, name: string, sig: string, ...): (boolean, ...any)
@@ -133,7 +146,7 @@ local function player_position(): (number?, number?, number?)
 end
 
 vise.on_tick(function(dt: number)
-	if step >= 99 then
+	if halted or step >= 99 then
 		return
 	end
 	wait -= dt
@@ -196,6 +209,7 @@ vise.on_tick(function(dt: number)
 		if not ok then
 			return finish("STOP: CREATE_OBJECT raised")
 		end
+		vise.storage.set("created", "at " .. string.format("%.1f %.1f %.1f", px, py, pz))
 		local line = "create returned " .. describe(ret)
 		log("CREATE " .. line)
 		table.insert(results, line)
@@ -220,6 +234,9 @@ vise.on_tick(function(dt: number)
 		log("READBACK after delete: exists=" .. tostring(e))
 		table.insert(results, "exists after delete " .. tostring(e))
 		deleted = e == false
+		if deleted then
+			vise.storage.remove("created")
+		end
 		finish(if deleted then "DELETE CONFIRMED" else "NOT CONFIRMED: object may remain; reload the save")
 	end
 end)
@@ -228,7 +245,8 @@ vise.on_unload(function(reason: string)
 	-- Natives work on "reload" and "removed", not on "shutdown".
 	if reason ~= "shutdown" and object ~= nil and not deleted then
 		local ok = pcall(delete, object :: string)
-		log("unload (" .. reason .. "): delete of the probe object " .. (if ok then "attempted" else "raised"))
+		log("unload (" .. reason .. "): delete of the probe object " .. (if ok then "attempted" else "raised")
+			.. "; not confirmed, so the next load halts")
 	end
 	log("unloaded (" .. tostring(reason) .. ")")
 end)
