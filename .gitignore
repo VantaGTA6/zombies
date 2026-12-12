@@ -11,3 +11,7 @@ Thumbs.db
 # local machine configuration and runtime captures (never commit)
 tools/runtime.local.json
 .runtime/
+
+# Claude Code: session worktrees and local settings stay local; only the shared subagent definitions are versioned
+.claude/*
+!.claude/agents/
