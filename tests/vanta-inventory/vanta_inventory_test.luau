@@ -10,11 +10,13 @@ local MenuBridge = require("menu_bridge")
 local PED = "\1" .. string.rep("\0", 15)
 local ALLOWED_NATIVES = { ["PLAYER::PLAYER_PED_ID"] = true, ["ENTITY::GET_ENTITY_COORDS"] = true }
 
-local world = { x = 100, y = 200, z = 30, natives_ok = true }
+local world: any = { x = 100, y = 200, z = 30, natives_ok = true, calls_at_load = 0 }
 
 -- Starts the script in a fresh VM. `box` keeps the storage file between loads (a reload);
--- `bus` is the cross-script event bus shared with `peer` scripts.
-local function boot(box: any?, bus: any?, keep_ui: boolean?, edits: { any }?)
+-- `bus` is the cross-script event bus shared with `peer` scripts. Unless `real_delay` is set,
+-- CONFIG.ui_start_delay is 0 and one zero-length tick runs after the load, so ui_kit is up
+-- (natives called by the load itself are counted in world.calls_at_load first).
+local function boot(box: any?, bus: any?, keep_ui: boolean?, edits: { any }?, real_delay: boolean?)
 	vise = vise_mock.new({ runtime = true, storage_box = box, event_bus = bus })
 	vise.natives["PLAYER::PLAYER_PED_ID"] = function(sig)
 		assert(sig == "->h", "PLAYER_PED_ID signature")
@@ -32,7 +34,15 @@ local function boot(box: any?, bus: any?, keep_ui: boolean?, edits: { any }?)
 	end
 	Prompt._reset()
 	MenuBridge._reset()
-	local mod = load_mod_script("vanta-inventory", edits)
+	local all = table.clone(edits or {})
+	if not real_delay then
+		table.insert(all, { "ui_start_delay = 45,", "ui_start_delay = 0," })
+	end
+	local mod = load_mod_script("vanta-inventory", all)
+	world.calls_at_load = #vise.native_calls
+	if not real_delay then
+		vise._tick(0)
+	end
 	return mod, vise
 end
 
@@ -87,7 +97,7 @@ t.test("loads, logs ready, registers the page, binds no key and touches no nativ
 	t.truthy(has_log("[vanta-inventory] ready v" .. mod.VERSION), "ready line")
 	t.truthy(UI._state.registered["Vanta Inventory"], "on the Mods page")
 	t.eq(#UI._state.bindings, 0, "no F-key by default (contract rule 6)")
-	t.eq(#vise.native_calls, 0, "no native outside on_tick")
+	t.eq(world.calls_at_load, 0, "no native outside on_tick")
 	t.eq(#mod.containers(), 0)
 	t.truthy(mod.player:is_empty())
 end)
@@ -609,6 +619,68 @@ t.test("a wrong CONFIG.ui value is logged and means no page", function()
 	t.truthy(has_log(", ui off, prompts on)"))
 	t.eq(mod.menu, nil)
 	t.eq(mod.bridge_page, nil)
+end)
+
+-- ui_kit starts late (CONFIG.ui_start_delay) --------------------------------------------------
+
+local function seconds(n: number)
+	for _ = 1, n do
+		vise._tick(1.0)
+	end
+end
+
+t.test("ui_kit waits for a valid ped plus ui_start_delay; the inventory works meanwhile", function()
+	world.x, world.y, world.z, world.natives_ok = 100, 200, 30, true
+	local mod = boot(nil, nil, false, { { "place_key = nil,", "place_key = \"F6\"," } }, true)
+	t.truthy(has_log(", ui pending, prompts on)"), "ready line")
+	t.eq(mod.ui_mode, "pending")
+	t.eq(mod.menu, nil)
+	t.eq(next(UI._state.registered), nil, "ui_kit not touched at load")
+	vise._press("F6")
+	seconds(2)
+	t.eq(#mod.containers(), 1, "placing works before the page")
+	t.truthy(has_log("notice: Test container placed."), "notices go to the log until ui_kit starts")
+	Prompt._press(mod.prompts.p1)
+	seconds(1)
+	t.falsy(mod.player:is_empty(), "looting works before the page")
+	seconds(40) -- 43 s with a valid ped
+	t.eq(mod.ui_mode, "pending")
+	t.eq(UI._state.ticks, 0)
+	seconds(2) -- 45 s
+	t.eq(mod.ui_mode, "on")
+	t.truthy(has_log("ui_kit started (player ped valid for 45.0 s)"))
+	t.truthy(UI._state.registered["Vanta Inventory"])
+	t.truthy(mod.menu ~= nil)
+	seconds(2)
+	t.eq(UI._state.ticks, 2, "ticked from the next tick on")
+	for _, name in vise.native_calls do
+		t.truthy(ALLOWED_NATIVES[name], "unexpected native " .. name)
+	end
+end)
+
+t.test("the ui_kit delay restarts when the ped stops being valid", function()
+	world.x, world.y, world.z, world.natives_ok = 100, 200, 30, true
+	local mod = boot(nil, nil, false, nil, true)
+	seconds(30)
+	world.natives_ok = false -- a loading screen
+	seconds(30)
+	t.eq(mod.ui_mode, "pending")
+	world.natives_ok = true
+	seconds(44)
+	t.eq(mod.ui_mode, "pending", "only 44 s since the ped came back")
+	seconds(1)
+	t.eq(mod.ui_mode, "on")
+end)
+
+t.test("ui = false and \"menu\" never wait for the delay", function()
+	world.x, world.y, world.z, world.natives_ok = 100, 200, 30, true
+	local off = boot(nil, nil, false, { { "\tui = true,", "\tui = false," } }, true)
+	seconds(60)
+	t.eq(off.ui_mode, "off")
+	t.eq(next(UI._state.registered), nil)
+	local menu = boot(nil, nil, false, { { "\tui = true,", "\tui = \"menu\"," } }, true)
+	t.eq(menu.ui_mode, "menu")
+	t.truthy(menu.bridge_page ~= nil, "the vise-menu page exists from the load")
 end)
 
 return t.finish()

@@ -1,4 +1,4 @@
--- Vanta Inventory — v0.2.1
+-- Vanta Inventory — v0.2.2
 -- The inventory owner script (decision: one VISE script owns the inventories and saving; other
 -- mods talk to it through vise.events). First playable loop: search a loot container, take its
 -- items, see them on the inventory page, use one.
@@ -18,7 +18,7 @@
 -- prompt_helpers.luau, plus ui_kit*.luau (+ ui_kit_atlas.png) or menu_bridge.luau for the page,
 -- in scripts\lib.
 
-local VERSION = "0.2.1"
+local VERSION = "0.2.2"
 local TAG = "[vanta-inventory]"
 
 -- Settings. Risky features: none (the mod only adds prompts and a page).
@@ -27,6 +27,10 @@ local CONFIG = {
 	-- (F4 -> Extensions & Custom Menus; no game UI calls), false = no page and ui_kit is never
 	-- loaded. Containers, prompts, saving and the events API work the same in all three.
 	ui = true,
+	-- With ui = true, ui_kit is required and ticked only once the player ped has been valid for
+	-- this many seconds in a row (0 = on the first tick with a valid ped). Hypothesis (L-114..118):
+	-- ui_kit's game-UI start-up crashed when it ran at game start, before the session was ready.
+	ui_start_delay = 45,
 	slots = 12,
 	max_weight = 25, -- same unit as the item weights below
 	-- Optional direct keys (nil = none; F10 -> Mods -> Vanta Inventory always works). Set one
@@ -85,14 +89,9 @@ end
 
 local core = require("vanta_core")
 local UI: any, Bridge: any = nil, nil
-local ui_mode = "off" -- for the ready line: on (ui_kit), menu (menu_bridge) or off
+local ui_mode = "off" -- for the ready line: pending (ui_kit, not started yet), on, menu or off
 if CONFIG.ui == true then
-	local ok, m = pcall(require, "ui_kit")
-	if ok then
-		UI, ui_mode = m, "on"
-	else
-		log("ui_kit not available, no inventory page: " .. tostring(m))
-	end
+	ui_mode = "pending" -- required later, from the tick (start_ui below)
 elseif CONFIG.ui == "menu" then
 	local ok, m = pcall(require, "menu_bridge")
 	if ok then
@@ -694,7 +693,18 @@ local function build_rows(): { any }
 end
 
 local menu = nil
-if UI then
+
+-- Requires ui_kit and builds the page; called once from the tick (see ui_wait in step). Until
+-- then notices go to the log. ui_kit registers its own unload handler and Mods-page listener
+-- here, from the tick (it does so under pcall).
+local function start_ui(waited: number)
+	ui_mode = "off"
+	local ok, m = pcall(require, "ui_kit")
+	if not ok then
+		log("ui_kit not available, no inventory page: " .. tostring(m))
+		return
+	end
+	UI = m
 	menu = UI.menu("Inventory", {}, {
 		on_open = function(screen)
 			screen:set_rows(build_rows())
@@ -704,6 +714,8 @@ if UI then
 	if CONFIG.inventory_key then
 		UI.open_with(menu, { key = CONFIG.inventory_key })
 	end
+	ui_mode = "on"
+	log(string.format("ui_kit started (player ped valid for %.1f s)", waited))
 end
 
 -- Inventory page (vise-menu, CONFIG.ui = "menu") ------------------------------------------
@@ -765,8 +777,11 @@ read_position = function(): (number?, number?, number?)
 	return x, y, z
 end
 
+local ped_ready = false -- the last position read worked (ped valid)
+
 local function scan()
 	local x, y, z = read_position()
+	ped_ready = x ~= nil
 	if x == nil then
 		if position_ok then
 			position_ok = false
@@ -832,6 +847,8 @@ local function restore_all()
 	log("restore_all: prompts removed, page closed") -- the vise-menu page is vise-menu's to close
 end
 
+local ui_waited = 0
+
 local function step(dt: number)
 	if restore_requested then
 		restore_all()
@@ -847,6 +864,16 @@ local function step(dt: number)
 	if scan_timer <= 0 then
 		scan_timer = CONFIG.scan_interval
 		scan()
+	end
+	if ui_mode == "pending" then
+		if ped_ready then
+			ui_waited += math.max(dt, 0)
+			if ui_waited >= CONFIG.ui_start_delay then
+				start_ui(ui_waited)
+			end
+		else
+			ui_waited = 0 -- the delay counts from a ped that stays valid
+		end
 	end
 	if CONFIG.place_key and vise.input.just_pressed(CONFIG.place_key) then
 		place_container()
@@ -932,7 +959,7 @@ log(string.format("ready v%s (player: %d items in %d slots, %d containers, ui %s
 	end)(), CONFIG.slots - player:free_slots(), #containers, ui_mode, Prompt and "on" or "off"))
 
 -- For the offline tests (VISE ignores what a script returns).
-return {
+return setmetatable({
 	VERSION = VERSION,
 	CONFIG = CONFIG,
 	LOOT_TABLES = LOOT_TABLES,
@@ -943,7 +970,15 @@ return {
 		return containers
 	end,
 	prompts = prompts,
-	menu = menu,
 	bridge_page = bridge_page,
 	consume = consume,
-}
+}, {
+	__index = function(_, key)
+		if key == "menu" then
+			return menu -- built late (start_ui)
+		elseif key == "ui_mode" then
+			return ui_mode
+		end
+		return nil
+	end,
+})
