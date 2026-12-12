@@ -145,6 +145,7 @@ Check this table before binding anything, and update it when a binding changes.
 | 3, 0, Shift+3, Shift+0 (top row) | `vanta-fuel.luau` | see `mods/vanta-fuel/README.md` |
 | 5, Shift+5 (top row) | `vanta-dealer.luau` (T-602) | place/remove test dealer; TEST cash |
 | NUMPAD1, NUMPAD2 | `vanta-crafting.luau` (T-503) | place/remove test workbench; second action |
+| NUMPAD3 | `vanta-drops.luau` (T-601) | TEST: start a drop (NumLock on) |
 | F7, F8 | nobody — **do not use** | they reach the game (F8 moves the clock) |
 
 ## 6. Debugging
