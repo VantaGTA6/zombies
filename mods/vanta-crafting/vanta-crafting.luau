@@ -438,8 +438,8 @@ local function finish_tx()
 		log(string.format("CRAFT FAILED %s: %s; inputs given back: %s", r.id, tostring(tx.reason),
 			if #tx.taken > 0 then Model.list_text(tx.taken, NAMES) else "none taken"))
 		local why = tostring(tx.reason)
+		-- vanta_core codes for a give that does not fit (inventory.CODES)
 		local room = string.find(why, "no_space", 1, true) or string.find(why, "over_weight", 1, true)
-			or string.find(why, "too_heavy", 1, true) or string.find(why, "stack_full", 1, true)
 		notify("Could not craft " .. r.name .. ": " .. (if room then "no room in your inventory" else "nothing was used") .. ".")
 	else
 		log(string.format("CRAFT LOST %s: %s; lost %s", r.id, tostring(tx.reason), Model.list_text(tx.lost, NAMES)))
