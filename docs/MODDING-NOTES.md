@@ -163,6 +163,64 @@ Get-Content '<LarpRoot>\bin\vise.log' -Wait -Tail 40 | Select-String 'vehicle-ac
 - Write files from PowerShell with `New-Object System.Text.UTF8Encoding($false)`. `Set-Content
   -Encoding utf8` writes a BOM, and Luau rejects it at line 1: `Expected identifier ... U+feff`.
 
+## 6b. Offline Luau tests
+
+Pure-Luau code (`mods/lib/vanta_core*`) is tested without the game. Nothing here touches
+`<LarpRoot>`.
+
+```powershell
+python -I tools/run_luau_tests.py             # every tests/**/*_test.luau; exit 0 = all green
+python -I tools/run_luau_tests.py inventory   # only files whose path contains "inventory"
+python -I tools/run_luau_tests.py --analyze   # also luau-analyze on vanta_core
+```
+
+**Toolchain.** The official `luau-lang/luau` Windows release (MIT), not installed system-wide:
+`luau.exe` and `luau-analyze.exe` go in the git-ignored `.runtime/bin/` of the **main worktree**,
+which every linked worktree finds by itself (override: `--luau PATH` or the `VANTA_LUAU`
+environment variable). Current: release `0.750` (2026-12-11), `luau-windows.zip` 3,267,248 bytes,
+sha256 `9b89613725cf6c665020f0bdb3feee5c9dbc7884aec78db92a38b7bc3419dba4` (matches the digest
+GitHub publishes for the asset). On a clean machine:
+
+```powershell
+gh release download 0.750 --repo luau-lang/luau --pattern luau-windows.zip --dir $env:TEMP\luau-dl
+Get-FileHash $env:TEMP\luau-dl\luau-windows.zip -Algorithm SHA256   # compare with the hash above
+Expand-Archive $env:TEMP\luau-dl\luau-windows.zip -DestinationPath .runtime\bin   # in the main worktree
+```
+
+**How `require` works in game (VISE 0.4.0, `plugins/luau/src/luau_config.cpp`).**
+`require("a/b")` loads `<scripts>\lib\a\b.luau`, so subfolders work: at most 4 segments of 1..64
+bytes (`[A-Za-z0-9_.-]`, no leading/trailing `.`, no `..`, no Windows device names), 128 bytes in
+total, no `\` or `:`. Names are always relative to `lib/`, never to the requiring file, and there is
+no `init.luau` lookup. Results are cached per script; circular requires and nesting deeper than 16
+are errors. Only the top level of `scripts/` is scanned for entry scripts, so `lib/` files never
+run on their own. Each entry script has **its own VM**: two mods that require the same module get
+two independent copies, and share state only through `vise.events` (cross-script) or storage.
+
+**How the tests get the same `require`.** The `luau` CLI only accepts `./`, `../` and `@` paths, so
+the runner builds a bootstrap per test file that replaces `require` with
+`tools/luau/require_shim.luau`, a copy of the VISE rules above serving `mods/lib/**` (as `lib/`)
+and `tests/support/**` (helpers such as `testkit`, `vise_mock`, and fixtures). A fresh global
+`vise` mock is installed for each file; it has `vise.log` and `vise.storage` only, with the VISE
+0.4.0 storage rules (keys 1..128 bytes, 512 nodes, depth 8, 16 KiB strings, 256 keys, 64 KiB per
+script). `tests/tooling/require_test.luau` checks the shim itself.
+
+**Writing a test.** `tests/<area>/<name>_test.luau`, UTF-8 without BOM:
+
+```lua
+local t = require("testkit")
+local items = require("vanta_core/items")
+t.test("defines an item", function()
+	local reg = items.new()
+	t.eq(reg:define({ id = "water", name = "Water", weight = 0.5, max_stack = 5 }), true)
+end)
+return t.finish()   -- prints VANTA_TEST_RESULT passed=N failed=M; the runner requires it
+```
+
+The runner also enforces the contract bytes on `mods/lib` (no BOM, under 256 KiB) and fails if a
+`vanta_core` module calls a native (`vise.native`, `native.call`) or `WAIT` (D-003).
+`luau-analyze` does not know the VISE require convention, so `--analyze` drops its "require path
+must start with a valid prefix" diagnostics and reports the rest.
+
 ## 7. Reference links
 
 **Interfaces and APIs**
