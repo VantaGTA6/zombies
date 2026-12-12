@@ -1,4 +1,4 @@
-# Vanta Inventory — v0.1.0
+# Vanta Inventory — v0.2.0
 
 **Status:** prototype (offline tests pass; not yet run in game) · **Target:** build 1.0.2.1,
 VISE 0.4.0
@@ -31,7 +31,8 @@ which can be copied into `FIXED_CONTAINERS`. Test containers are removed from th
 
 | Key | Action |
 |---|---|
-| F10 (`ui_kit`, shared) | Mods page → Vanta Inventory (the page, and its "Place Test Container Here" / "Remove Test Containers" rows) |
+| F10 (`ui_kit`, shared) | `CONFIG.ui = true`: Mods page → Vanta Inventory (the page, and its "Place Test Container Here" / "Remove Test Containers" rows) |
+| F4 (`vise-menu`) | `CONFIG.ui = "menu"`: Extensions & Custom Menus → Vanta Inventory (same rows) |
 | the game's interaction button | search the container whose prompt is shown |
 
 The script binds **no key of its own by default** (`docs/MOD-CONTRACT.md` rule 6). `CONFIG.inventory_key`
@@ -46,7 +47,23 @@ control actions every frame, so they come back when the page closes or the scrip
 `on_unload` stops the pause look). **Do not open it
 while driving**: the vehicle keeps going without input until the page closes.
 
-Settings: the `CONFIG` table at the top of the script (slots, weight, optional keys, prompt range
+**Page modes (`CONFIG.ui`, T-402).**
+
+| `CONFIG.ui` | Page | Notices | Game UI calls |
+|---|---|---|---|
+| `true` (default) | `ui_kit` page from F10 → Mods | `ui_kit` notices | `ui_kit` (sprites, controls, pause look) |
+| `"menu"` | `vise-menu` page through VISE's `menu_bridge` (F4 → Extensions & Custom Menus): a first row with the last notice, a weight/slots row, one row per item kind (count 0 included; picking one uses it), then place/remove test containers | the log (`notice: …`) and the page's first row | none (`vise.menu.sync`/`poll_cmd` write and read JSON files) |
+| `false` | none; `ui_kit` is never required or ticked | the log (`notice: …`) | none |
+
+Containers, prompts, saving and the events API work the same in all three. Without a page, test
+containers are placed only with `CONFIG.place_key`. The ready line says `ui on`, `ui menu` or
+`ui off`. With `"menu"`: `vise-menu` reads one `custom_menu.json`, and each script with its own
+bridge rewrites the whole file (see `mods/lib/vanta_console.luau`), so this page and
+`vehicle-access`'s Vanta Console page replace each other until that is shared. Whether
+`vise-menu` fires an action on a click (cookbook §3) or as soon as it is selected (the note in
+`vanta_console.luau`) is to be checked in game: in the second case, scrolling over an item row would use one.
+
+Settings: the `CONFIG` table at the top of the script (page mode, slots, weight, optional keys, prompt range
 and release, scan interval, container cap, world seed, save retry interval, item rows shown). Items in `ITEMS`, loot in `LOOT_TABLES`.
 
 ## Natives used
@@ -69,10 +86,10 @@ and `"removed"` (VISE runs those on the script's tick, where natives work) and s
 ## Requirements and conflicts
 
 - VISE 0.4.0 with `require`, and in `<LarpRoot>\bin\scripts\lib\`: `vanta_core.luau`,
-  `vanta_core\*.luau` (this repository), VISE's `ui_kit*.luau` + `ui_kit_atlas.png` and
-  `prompt_helpers.luau`. Without `ui_kit` or `prompt_helpers` the script still loads and logs what
-  is missing (no page, or no prompts).
-- `tick_hz` ≥ 60 for `ui_kit`.
+  `vanta_core\*.luau` (this repository), VISE's `prompt_helpers.luau`, and for the page
+  `ui_kit*.luau` + `ui_kit_atlas.png` (`CONFIG.ui = true`) or `menu_bridge.luau` (`"menu"`).
+  Without one of them the script still loads and logs what is missing (no page, or no prompts).
+- `tick_hz` ≥ 60 for `ui_kit` (`CONFIG.ui = true`).
 - Only one script may own the inventory: do not run a second copy. Other mods use the events below.
 - Storage (`.data\vanta-inventory.json`): `vc:player`, `vc:crate:<id>` (vanta_core records),
   `vi:containers` (the list of placed containers: `id`, position, loot table). About 70 bytes per
@@ -102,14 +119,15 @@ server-authoritative version must check them.
 
 ## How to test
 
-Offline: `python -I tools/run_luau_tests.py vanta-inventory` (26 cases: load, seeded loot,
+Offline: `python -I tools/run_luau_tests.py vanta-inventory` (29 cases: load, seeded loot,
 placing, prompt range and release, looting, full inventory, page rows and sprite estimate, using
 an item, reload, corrupt data, refused saves and their retry, save order (looting and removing), `restore_all`, unload at
-shutdown, the optional place key, the events API, the native allowlist).
+shutdown, the optional place key, the events API, the native allowlist, and the three `CONFIG.ui`
+modes).
 
 In game (offline story mode, a disposable save; godmode state recorded): the step-by-step script
 with the expected `vise.log` lines is in `management/handoffs/T-401.md`. Every line of this mod
-starts with `[vanta-inventory]`: `ready v0.1.0`, `container p1 placed at …`, `container p1 rolled
+starts with `[vanta-inventory]`: `ready v0.2.0`, `container p1 placed at …`, `container p1 rolled
 roadside: …`, `container p1 looted: took …`, `used 1 water_bottle (… left)`, `unloaded (reload)`.
 
 ## Known limits and unknowns

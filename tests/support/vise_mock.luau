@@ -292,6 +292,31 @@ function mock.add_runtime(vise: any, opts: { [string]: any })
 		end,
 	}
 
+	-- vise.menu (vise-menu's JSON bridge, no natives): sync keeps the last JSON written,
+	-- poll_cmd hands out queued command strings one per call. Tests queue with vise._menu_click.
+	vise._menu_json = nil
+	vise._menu_syncs = 0
+	local menu_cmds, menu_seq = {}, 0
+	vise.menu = {
+		sync = function(json: string): boolean
+			assert(type(json) == "string", "vise.menu.sync expects a string")
+			if #json > 256 * 1024 then
+				return false
+			end
+			vise._menu_json = json
+			vise._menu_syncs += 1
+			return true
+		end,
+		poll_cmd = function(): string?
+			return table.remove(menu_cmds, 1)
+		end,
+	}
+	function vise._menu_click(menu_id: string, item_id: string)
+		menu_seq += 1
+		table.insert(menu_cmds, string.format('{"seq":%d,"menu_id":"%s","item_id":"%s","type":"action","value":false}',
+			menu_seq, menu_id, item_id))
+	end
+
 	vise.native = {
 		available = function(): boolean
 			return opts.natives_available ~= false

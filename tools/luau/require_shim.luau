@@ -118,15 +118,26 @@ function shim.run_test(test)
 	return chunk()
 end
 
--- load_mod_script(name): compiles and runs a mod entry script afresh, as VISE does on every
--- (re)load, and returns what its chunk returns. Modules stay cached, as they are per VM.
+-- load_mod_script(name, edits?): compiles and runs a mod entry script afresh, as VISE does on
+-- every (re)load, and returns what its chunk returns. Modules stay cached, as they are per VM.
+-- `edits` is an optional list of { old, new } plain-text replacements applied to the source
+-- first (each `old` must occur exactly once), the way the owner edits a CONFIG line.
 function shim.script_loader(scripts)
-	return function(name)
+	return function(name, edits)
 		local entry = scripts[name]
 		if entry == nil then
 			error("load_mod_script: no mods/" .. tostring(name) .. "/" .. tostring(name) .. ".luau", 2)
 		end
-		local chunk, compile_err = loadstring(entry.src, entry.chunk)
+		local src = entry.src
+		for _, e in edits or {} do
+			local old, new = e[1], e[2]
+			local at = string.find(src, old, 1, true)
+			if at == nil or string.find(src, old, at + 1, true) ~= nil then
+				error("load_mod_script: edit text must occur exactly once: " .. tostring(old), 2)
+			end
+			src = string.sub(src, 1, at - 1) .. new .. string.sub(src, at + #old)
+		end
+		local chunk, compile_err = loadstring(src, entry.chunk)
 		if chunk == nil then
 			error("script failed to compile: " .. tostring(compile_err), 2)
 		end

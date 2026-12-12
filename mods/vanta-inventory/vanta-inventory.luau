@@ -1,24 +1,32 @@
--- Vanta Inventory — v0.1.0
+-- Vanta Inventory — v0.2.0
 -- The inventory owner script (decision: one VISE script owns the inventories and saving; other
 -- mods talk to it through vise.events). First playable loop: search a loot container, take its
 -- items, see them on the inventory page, use one.
 --
--- Keys: none of its own by default (MOD-CONTRACT rule 6: no F-keys). The page opens from ui_kit's
--- shared Mods page (F10 / LB+RB); a row there places a test container where the player stands.
+-- Keys: none of its own by default (MOD-CONTRACT rule 6: no F-keys). With CONFIG.ui = true the
+-- page opens from ui_kit's shared Mods page (F10 / LB+RB); with "menu" from vise-menu (F4 ->
+-- Extensions & Custom Menus); with false there is no page. A page row places a test container
+-- where the player stands.
 -- A container shows the game's interaction prompt within CONFIG.prompt_range.
 --
 -- Natives (see README "Natives used"): PLAYER::PLAYER_PED_ID and ENTITY::GET_ENTITY_COORDS,
 -- called directly, inside vise.on_tick, each in pcall. Prompts only through VISE's
--- prompt_helpers, drawing only through VISE's ui_kit. Ownership logic is vanta_core (D-003).
+-- prompt_helpers, drawing only through VISE's ui_kit (CONFIG.ui = true; "menu" and false use no
+-- game UI at all). Ownership logic is vanta_core (D-003).
 --
 -- Needs VISE 0.4.0: scripts\lib\vanta_core.luau, scripts\lib\vanta_core\*.luau, and VISE's own
--- ui_kit*.luau (+ ui_kit_atlas.png) and prompt_helpers.luau in scripts\lib.
+-- prompt_helpers.luau, plus ui_kit*.luau (+ ui_kit_atlas.png) or menu_bridge.luau for the page,
+-- in scripts\lib.
 
-local VERSION = "0.1.0"
+local VERSION = "0.2.0"
 local TAG = "[vanta-inventory]"
 
 -- Settings. Risky features: none (the mod only adds prompts and a page).
 local CONFIG = {
+	-- The inventory page: true = ui_kit (F10 -> Mods), "menu" = vise-menu through menu_bridge
+	-- (F4 -> Extensions & Custom Menus; no game UI calls), false = no page and ui_kit is never
+	-- loaded. Containers, prompts, saving and the events API work the same in all three.
+	ui = true,
 	slots = 12,
 	max_weight = 25, -- same unit as the item weights below
 	-- Optional direct keys (nil = none; F10 -> Mods -> Vanta Inventory always works). Set one
@@ -33,7 +41,7 @@ local CONFIG = {
 	world_seed = 1, -- changes every container's roll
 	place_loot = "roadside", -- loot table of placed test containers
 	retry_interval = 1.0, -- seconds between retries of a refused save
-	max_item_rows = 10, -- the page stays well under ui_kit's 360-sprite budget
+	max_item_rows = 10, -- the ui_kit page stays well under its 360-sprite budget
 }
 
 -- Item content for this loop. Weights: one unit for all items.
@@ -65,18 +73,32 @@ local FIXED_CONTAINERS = {}
 local STORAGE_CONTAINERS = "vi:containers"
 local CRATE_SLOTS = 8
 
-local core = require("vanta_core")
-local ui_ok, UI = pcall(require, "ui_kit")
-local prompt_ok, Prompt = pcall(require, "prompt_helpers")
-
 local function log(message: string)
 	vise.log(TAG .. " " .. message)
 end
 
-if not ui_ok then
-	log("ui_kit not available, no inventory page: " .. tostring(UI))
-	UI = nil
+local core = require("vanta_core")
+local UI: any, Bridge: any = nil, nil
+local ui_mode = "off" -- for the ready line: on (ui_kit), menu (menu_bridge) or off
+if CONFIG.ui == true then
+	local ok, m = pcall(require, "ui_kit")
+	if ok then
+		UI, ui_mode = m, "on"
+	else
+		log("ui_kit not available, no inventory page: " .. tostring(m))
+	end
+elseif CONFIG.ui == "menu" then
+	local ok, m = pcall(require, "menu_bridge")
+	if ok then
+		Bridge, ui_mode = m, "menu"
+	else
+		log("menu_bridge not available, no inventory page: " .. tostring(m))
+	end
+elseif CONFIG.ui ~= false then
+	log("CONFIG.ui must be true, false or \"menu\"; no inventory page")
 end
+local prompt_ok, Prompt = pcall(require, "prompt_helpers")
+
 if not prompt_ok then
 	log("prompt_helpers not available, no container prompts: " .. tostring(Prompt))
 	Prompt = nil
@@ -186,7 +208,8 @@ end
 local pending_notices: { string } = {}
 
 -- Notices are queued and shown from the tick: event handlers may run where the game UI is not
--- reachable, and the tick is where ui_kit runs.
+-- reachable, and the tick is where ui_kit runs. Without ui_kit they go to the log (and, with the
+-- vise-menu page, to its first row).
 local function notify(text: string)
 	table.insert(pending_notices, text)
 end
@@ -677,6 +700,44 @@ if UI then
 	end
 end
 
+-- Inventory page (vise-menu, CONFIG.ui = "menu") ------------------------------------------
+-- menu_bridge pages are fixed rows: one per item kind (count 0 included), relabelled every tick
+-- (a sync happens only when a label changed). Rows run from bridge:poll() in the tick.
+-- vise-menu shows one custom_menu.json: another script syncing its own bridge (vehicle-access's
+-- Vanta Console) replaces this page until this one syncs again, and the other way round.
+local bridge: any, bridge_page: any = nil, nil
+local last_notice = "Nothing yet."
+
+local function bridge_labels()
+	bridge_page:set_label("notice", last_notice)
+	bridge_page:set_label("summary", string.format("Weight %s / %s   Slots %d / %d", fmt(player:weight()),
+		fmt(CONFIG.max_weight), CONFIG.slots - player:free_slots(), CONFIG.slots))
+	for _, def in ITEMS do
+		local n = player:count(def.id)
+		bridge_page:set_label("item." .. def.id, string.format("%s x%d  %s", def.name, n, fmt(def.weight * n)))
+	end
+end
+
+if Bridge then
+	bridge = Bridge.new()
+	bridge_page = bridge:add_menu("vanta_inventory", "Vanta Inventory", "Your items. Pick water, food or a bandage to use it.")
+	bridge_page:add_action("notice", last_notice, "The last thing that happened.", nil)
+	bridge_page:add_action("summary", "Weight", "Weight carried and slots used.", nil)
+	for _, def in ITEMS do
+		local id = def.id
+		bridge_page:add_action("item." .. id, def.name, "Use one (consumables only).", function()
+			consume(id)
+		end)
+	end
+	bridge_page:add_action("place_container", "Place Test Container Here", "A loot container where you stand.", function()
+		place_container()
+	end)
+	bridge_page:add_action("remove_containers", "Remove Test Containers", "Removes every placed test container.", function()
+		remove_placed_containers()
+	end)
+	bridge_labels()
+end
+
 -- Tick ----------------------------------------------------------------------------------------
 
 local position_ok = true
@@ -762,7 +823,7 @@ local function restore_all()
 	if UI and menu and UI.is_open and UI.is_open(menu) then
 		menu:close()
 	end
-	log("restore_all: prompts removed, page closed")
+	log("restore_all: prompts removed, page closed") -- the vise-menu page is vise-menu's to close
 end
 
 local function step(dt: number)
@@ -809,6 +870,12 @@ vise.on_tick(function(dt: number)
 			report_once("ui_kit", err)
 		end
 	end
+	if bridge then
+		local polled, perr = pcall(bridge.poll, bridge) -- row actions run here, in the tick
+		if not polled then
+			report_once("menu poll", perr)
+		end
+	end
 	local ok, err = pcall(step, dt)
 	if not ok then
 		report_once("tick", err)
@@ -822,7 +889,20 @@ vise.on_tick(function(dt: number)
 				if not shown then
 					report_once("notice", why)
 				end
+			else
+				log("notice: " .. text)
+				last_notice = text
 			end
+		end
+	end
+	if bridge then
+		local labelled, lerr = pcall(bridge_labels)
+		if not labelled then
+			report_once("menu labels", lerr)
+		end
+		local called, synced = pcall(bridge.sync, bridge)
+		if not (called and synced) then
+			report_once("menu sync", if called then "vise.menu.sync refused" else synced)
 		end
 	end
 end)
@@ -843,7 +923,7 @@ log(string.format("ready v%s (player: %d items in %d slots, %d containers, ui %s
 			n += count
 		end
 		return n
-	end)(), CONFIG.slots - player:free_slots(), #containers, UI and "on" or "off", Prompt and "on" or "off"))
+	end)(), CONFIG.slots - player:free_slots(), #containers, ui_mode, Prompt and "on" or "off"))
 
 -- For the offline tests (VISE ignores what a script returns).
 return {
@@ -858,5 +938,6 @@ return {
 	end,
 	prompts = prompts,
 	menu = menu,
+	bridge_page = bridge_page,
 	consume = consume,
 }
