@@ -53,6 +53,75 @@ been re-run. Reproduction steps: `mods/vehicle-access/README.md`, "Reproducing t
 | L-106 | `VISE::_SHOW_HINT`, `_SET_INTERACTION_PROMPT_TEXT`, `_SET_TEXT_LABEL`, `_CLEAR_TEXT_LABEL`, `_ADD_TEXT_MESSAGE` | all five reported `ready` at boot | catalogued in runtime (boot log); behaviour not tested by us | `vise.log` 2026-12-11 |
 | L-107 | `prompt_helpers` world prompt with custom text | described as working in earlier notes; no Vanta log of it | hypothesis until a test is recorded | `research/survival-systems.md` |
 
+## Re-confirmation on VISE 0.4.0 (T-104, 2026-12-12)
+
+Environment: build `1.0.2.1`, larp `1.3.1`, **VISE `0.4.0`** (installed by T-103),
+`vehicle-access.luau` v0.14.9 deployed from commit `5f29d88`, offline story mode. Keys pressed by
+the owner, who reported the visual results. Source for every row: `vise.log` of that session
+(final copy after the game closed: 186 lines, sha256
+`827AF1C239C1C9A99DD7780F47727149E1482180BE462B405EC870FB135440A3`; kept outside git), line
+numbers below refer to it.
+
+Test state: automatic removal was **on** at boot (persisted) and ran 35 scans with `eligible=0`
+and `removed=0` before key 7 switched it off (log 64-108). Super Powers: F2 off (109), on (113),
+off (114); its `god_protection` was `true` and the script does not clear invincibility when
+switched off, so **godmode may have been active throughout**. vise-menu noclip was toggled twice
+before the second key-2 preview (115-118).
+
+| ID | Re-confirms | Check | Log excerpt | Result | Level |
+|---|---|---|---|---|---|
+| L-017 | — | boot | `live native handler verification: verified=6828, skipped=1`; skipped `TASK::TASK_FOLLOW_AND_CONVERSE_WITH_PED (0x18C6D4AAB7600333) [stub hash mismatch]`; `total_registered=6841`; `plugin directory load complete: loaded=4, failed=0, plain=0`; all ten `VISE::` extensions `ready` (incl. `_CREATE_PED`, `_CREATE_VEHICLE`) | none of our natives skipped (0.3.2: 6814 / 15 / 6819) | runtime-confirmed (registration only; the new `VISE::` natives are not exercised) |
+| L-018 | L-006 | key 2, twice | `SWEEP PREVIEW BEGIN` → `SCAN total=5 … eligible=0` → `NO ELIGIBLE VEHICLE IN RANGE`; then `SCAN total=8 eligible=1 empty=7` → `NEAREST NPC VEHICLE 6.30m` | `GET_PED_NEARBY_VEHICLES h,buf->` still enumerates through the 0.4.0 aligned `buf` copy; no `ARRAY` error in the whole session | runtime-confirmed |
+| L-019 | L-003, L-004 | F (enter) + key 4 | `UNLOCK BEGIN entering h,b->h false`, `UNLOCK TARGET distance=1.60m`, `UNLOCK SETTER RETURNED; …` | owner: the locked car opened; first run of the v0.14.9 build itself | runtime-confirmed (one scenario; visual owner-reported) |
+| L-020 | L-007, L-010 | key 9, inside the car | `Damaged your car \| engine 0.50 \| body 0.88 \| parts 0 \| a tyre is burst` | wrote engine `0.9`, body `0.85`, tyre 0 burst; read **0.50 / 0.88** 0.25 s later. Damage and burst tyre confirmed by the owner, but the read-back does not equal what was written, and engine 0.50 is below the 0.6 that L-007 calls fatal; no fire was reported. No 0.3.2 read-back of this key survives, so this cannot be classed as a regression. Cause unknown | runtime-confirmed (damage applied); **read-back deviation open** |
+| L-021 | L-009, L-007 | key 6, same car | `Repaired your car \| engine 1.00 \| body 1.00 \| parts 0 \| tyres ok` | per-part setters + `SET_VEHICLE_TYRE_FIXED` + `SET_VEHICLE_FIXED` restore the car | runtime-confirmed |
+| L-022 | L-014 | key 8, twice | `MANUAL DELETE BEGIN` → `NEAREST NPC VEHICLE 5.58m` → `DELETE CONFIRMED total=1`; `5.19m` → `total=2` | removal works on 0.4.0. Owner: the car removed was not always the one in front. As coded: the target is the **nearest** eligible occupied NPC vehicle (3–45 m) by distance, not the one the player faces | runtime-confirmed (removal); targeting = by distance, by design |
+| L-023 | L-014, L-011 | key 7 on/off, twice | first on (130-136): 4 scans, no target in 3–45 m, off; second on (149-181): `AUTO DELETE BEGIN` ×7, `DELETE CONFIRMED total=3…9` at 5.75–43.15 m; `TRAFFIC setters returned: …` each time; off: `Traffic density normal again.` | automatic removal works; spawning not measured in this session (L-011 still stands) | runtime-confirmed (removal only) |
+| L-024 | — | after removals (keys 7/8) | none (visual) | owner: NPCs seen lying in the street after some vehicle removals. Not investigated; no cause assumed | observed (owner report), unexplained |
+
+| ID | Behaviour | Result | Level |
+|---|---|---|---|
+| L-108 | Script tick rate on 0.4.0 | first ~60 s: `script ticks: 393 in the last 10 s (39.3 Hz / target 60 Hz)`, `43.2 Hz`, then `WARN … below configured tick_hz`: 5.2, 11.8, 15.8, 17.6 Hz, with up to 4072 `game script contexts passed over (no resource container)` per 10 s; no tick report after that in the log. Our timers use `dt`; UI kit drawing needs ≥ 60 Hz (flicker). Cause unknown | runtime-observed |
+| L-109 | `vanta_console` on 0.4.0 (shared `menu_bridge`) | `[console] first sync ok, json 1006 bytes`; the menu file written at the end of the session holds the last 12 console lines (up to the final `Traffic density normal again.`), so syncing continued. The page itself was not opened on screen | runtime-confirmed (sync); on-screen page not viewed |
+| L-110 | vise-menu on 0.4.0 | `vise-menu loaded (live D3D11 overlay active; press F4 or Insert)`; owner opened it with both, prefers Insert | runtime-confirmed |
+| L-111 | VISE pause-row diagnostic | `[WARN] our rows went into 0 sources of the pause list since the last attach` (6×); VISE's own game-UI pause rows, not a Vanta feature | runtime-observed, not ours |
+
+## Designed in Vehicle Access v0.15, not run yet (T-201, T-202)
+
+Static evidence for the profile entries: the installed VISE 0.4.0 profile `natives.1.0.2.1.json`
+(same bytes as the verified bundle). The run procedures are in `mods/vehicle-access/README.md`.
+
+| ID | Native / behaviour | Signature | Planned context | Evidence so far | Level |
+|---|---|---|---|---|---|
+| L-025 | `VEHICLE::GET_VEHICLE_DOOR_LOCK_STATUS` (`0xB0DB962C379802EB`, RVA `0x04A86480`) | `h->i32` | key 4: read before and 0.25 s after `SET_VEHICLE_DOORS_LOCKED(h, 1)`; raw value logged | in the profile; VISE v0.4.0 upstream docs list it as disasm-verified `h->i32` (`natives-verified-1.0.2.1.md`, re-deep vehicle-physics-controls). Value meanings unknown | static |
+| L-026 | On-foot unlock: nearest vehicle from `GET_PED_NEARBY_VEHICLES` (L-006) within 6 m, then `SET_VEHICLE_DOORS_LOCKED(h, 1)` (L-004) | — | key 4 next to a locked parked car without entering; repeat in the same load | each half is runtime-confirmed separately; together never run | hypothesis |
+| L-027 | Road-population controlled run: `DISABLE_AMBIENT_ROAD_POPULATION(true, false)` / `ENABLE_AMBIENT_ROAD_POPULATION()` (L-013) | `b,b->` / `->` | key 1: baseline 90 s, disabled 150 s, restored 90 s at one spot; occupied arrivals in the nearby list as spawn proxy; decision rule in the probes log, fixed before the run | signatures static only (VISE re-shards `corroborated`; argument names from VISE re-deep docs); the vise-menu ships a "Disable Road Population" toggle calling it with `(true, true)` | hypothesis |
+
+## Vehicle Access v0.15 in game (T-201, T-202, 2026-12-12)
+
+Environment: build `1.0.2.1`, larp `1.3.1`, VISE `0.4.0`, `vehicle-access.luau` v0.15.0 deployed
+from `436fd6e`, offline story mode; keys pressed by the owner. Source: `vise.log` of that session
+(161 lines at copy time, sha256 `915BE0E3B1191A730F6F29FA9118B0B13FD652B1E94984E1FAE79B53195C5378`;
+kept outside git). Boot identical to L-017 (`verified=6828, skipped=1`, `loaded=4, failed=0`),
+`ready v0.15.0 | automatic removal OFF at load`.
+
+Test state: vise-menu noclip toggled before the first road run; that run aborted itself at 37 s
+(`player moved 13.0 m`) before any disable call, so nothing was changed. The unlock and condition
+checks were then made, then `super_powers: Powers ON` (log 116) **just before the valid road run**:
+powers and possibly godmode were on during it. Automatic removal and overrides were off (forced).
+
+| ID | Re-confirms / resolves | Check | Log excerpt | Result | Level |
+|---|---|---|---|---|---|
+| L-028 | L-025 | `GET_VEHICLE_DOOR_LOCK_STATUS h->i32` before / 0.25 s after `SET_VEHICLE_DOORS_LOCKED(h,1)` on two locked parked cars | `UNLOCK TARGET … lock_status=7` → `UNLOCK READBACK … lock_status 7 -> 1` (twice) | the getter works; locked parked cars read `7`, after the setter `1`. Only these two values seen; meaning of others unknown | runtime-confirmed (read-back of value 1) |
+| L-029 | L-026 | key 4 on foot, no entry, two different cars | `source=nearest distance=1.76m`, `count=1`; `distance=1.98m`, `count=2` | owner: both doors opened and the car could be entered normally; repeat unlock works | runtime-confirmed (2 cars, parked) |
+| L-030 | L-020, L-021 | keys 9 then 6 on foot | `Damaged the nearest car (1.6 m) \| engine 0.50 \| body 0.88 \| … a tyre is burst`; `Repaired the nearest car (1.6 m) \| engine 1.00 \| body 1.00 \| … tyres ok` | on-foot targeting works; same 0.50/0.88 read-back as L-020 (T-205) | runtime-confirmed (targeting) |
+| L-031 | L-013, L-027 | key 1 road run, player still (`moved_max=0.0m` in all three windows), `failed=0` | baseline 90 s: `new=44 occupied=19`; disabled 150 s: `new=107 occupied=27 last60s_occupied=14`; restored 90 s: `new=65 occupied=18`; `DISABLE returned`, `ENABLE returned`; `ROAD VERDICT DOES NOT SUPPORT baseline=19 disabled_last60s=14 (expected 12.7, effect if <= 3.2)` | `DISABLE_AMBIENT_ROAD_POPULATION(true,false)` called from the VISE script thread did not reduce occupied arrivals; the owner saw traffic keep appearing. Occupied arrivals per 15 s while disabled: 8,2,1,0,2,0,0,1,5,8 (a dip mid-window, then back up); the pre-registered rule decides. Hypothesis **retired**; no variants without new technical evidence | failure-reproduced |
+
+| ID | Behaviour | Result | Level |
+|---|---|---|---|
+| L-112 | Vanta Console page (vise-menu, Insert) | opens and shows the lines; owner: hard to read, long lines truncated (resolves the on-screen part of L-109). Improvement noted, not implemented | runtime-confirmed (owner) |
+| L-113 | Script tick rate, second 0.4.0 session | `WARN script ticks below configured tick_hz`: 27.4, 26.0, 24.6 Hz in the first 30 s, none after | runtime-observed |
+
 ## How to add a row
 
 Copy the native's name, hash and the exact signature string you passed, the arguments and the
