@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vantagta6.local/schema/catalog.schema.json",
+  "title": "Vanta Natives catalog",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "build",
+    "source",
+    "natives"
+  ],
+  "properties": {
+    "schema": {
+      "const": "vise.native_map.v1"
+    },
+    "build": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+\\.\\d+$"
+    },
+    "source": {
+      "type": "string",
+      "minLength": 1
+    },
+    "notes": {
+      "type": "string"
+    },
+    "natives": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "hash",
+          "name",
+          "rva"
+        ],
+        "properties": {
+          "hash": {
+            "type": "string",
+            "pattern": "^0x[0-9A-F]{16}$"
+          },
+          "name": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]*::[A-Z0-9_]+$"
+          },
+          "rva": {
+            "type": "string",
+            "pattern": "^0x[0-9A-F]{6,8}$"
+          }
+        }
+      }
+    }
+  }
+}

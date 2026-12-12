@@ -1,0 +1,967 @@
+{
+ "schema": "vanta.probe-plan.v1",
+ "build": "1.0.2.1",
+ "notes": "Survival-system natives that no source has validated. Tier A = zero argument cells.",
+ "probes": [
+  {
+   "name": "INVENTORY::_INVALIDATE_ITEM_PROMPT_INFO_REQUESTS",
+   "ns": "INVENTORY",
+   "fn": "_INVALIDATE_ITEM_PROMPT_INFO_REQUESTS",
+   "hash": "0xE349AAF564B186C4",
+   "rva": "0x03E89230",
+   "args": 0,
+   "system": "Game inventory",
+   "tier": "A"
+  },
+  {
+   "name": "INVENTORY::_SHOULD_INVENTORY_USE_MISSION_INVENTORY",
+   "ns": "INVENTORY",
+   "fn": "_SHOULD_INVENTORY_USE_MISSION_INVENTORY",
+   "hash": "0xFCB571B66B36854D",
+   "rva": "0x03E92290",
+   "args": 0,
+   "system": "Game inventory",
+   "tier": "A"
+  },
+  {
+   "name": "OBJECT::_REMOVE_ALL_PORTABLE_PICKUPS",
+   "ns": "OBJECT",
+   "fn": "_REMOVE_ALL_PORTABLE_PICKUPS",
+   "hash": "0x5B9DDC114B38F026",
+   "rva": "0x04C16210",
+   "args": 0,
+   "system": "World pickups",
+   "tier": "A"
+  },
+  {
+   "name": "INVENTORY::_INVENTORY_SELL_ITEM",
+   "ns": "INVENTORY",
+   "fn": "_INVENTORY_SELL_ITEM",
+   "hash": "0xBA84388F35C64927",
+   "rva": "0x03E8B110",
+   "args": 2,
+   "system": "Dealers / prices",
+   "tier": "B"
+  },
+  {
+   "name": "INVENTORY::_CHECK_MISSION_INVENTORY_ACTIVE",
+   "ns": "INVENTORY",
+   "fn": "_CHECK_MISSION_INVENTORY_ACTIVE",
+   "hash": "0xF67692D39CA33C5A",
+   "rva": "0x03E82E60",
+   "args": 1,
+   "system": "Game inventory",
+   "tier": "B"
+  },
+  {
+   "name": "INVENTORY::_GET_ALL_INVENTORY_ITEMS_FOR_SLOT",
+   "ns": "INVENTORY",
+   "fn": "_GET_ALL_INVENTORY_ITEMS_FOR_SLOT",
+   "hash": "0x700BF7CCD29D042B",
+   "rva": "0x03E849D0",
+   "args": 5,
+   "system": "Game inventory",
+   "tier": "B"
+  },
+  {
+   "name": "INVENTORY::_GET_MODIFIER_KEYS_OF_WEAPON",
+   "ns": "INVENTORY",
+   "fn": "_GET_MODIFIER_KEYS_OF_WEAPON",
+   "hash": "0x63D7BB8E3FF9C42E",
+   "rva": "0x04A84920",
+   "args": 3,
+   "system": "Game inventory",
+   "tier": "B"
+  },
+  {
+   "name": "INVENTORY::_GET_ROLE_ITEMS_IN_INVENTORY",
+   "ns": "INVENTORY",
+   "fn": "_GET_ROLE_ITEMS_IN_INVENTORY",
+   "hash": "0xB5861D31A27F7772",
+   "rva": "0x03E87610",
+   "args": 5,
+   "system": "Game inventory",
+   "tier": "B"
+  },
+  {
+   "name": "INVENTORY::_INVENTORY_ADD_ITEM_BY_GUID",
+   "ns": "INVENTORY",
+   "fn": "_INVENTORY_ADD_ITEM_BY_GUID",
+   "hash": "0x89A26B655BE4EE2C",
+   "rva": "0x03E89270",
+   "args": 2,
+   "system": "Game inventory",
+   "tier": "B"
+  },
+  {
+   "name": "INVENTORY::_INVENTORY_APPLY_ITEM_COLLECTION",
+   "ns": "INVENTORY",
+   "fn": "_INVENTORY_APPLY_ITEM_COLLECTION",
+   "hash": "0x0F6ED769F4BE5742",
+   "rva": "0x03E896A0",
+   "args": 1,
+   "system": "Game inventory",
+   "tier": "B"
+  },
+  {
+   "name": "INVENTORY::_INVENTORY_CAN_OBJECT_HAVE_INVENTORY",
+   "ns": "INVENTORY",
+   "fn": "_INVENTORY_CAN_OBJECT_HAVE_INVENTORY",
+   "hash": "0x35495A6A573B5D01",
+   "rva": "0x03E89330",
+   "args": 2,
+   "system": "Game inventory",
+   "tier": "B"
+  },
+  {
+   "name": "INVENTORY::_INVENTORY_CAN_VEHICLE_HAVE_INVENTORY",
+   "ns": "INVENTORY",
+   "fn": "_INVENTORY_CAN_VEHICLE_HAVE_INVENTORY",
+   "hash": "0x3BA6786D32DAC86E",
+   "rva": "0x03E89390",
+   "args": 2,
+   "system": "Game inventory",
+   "tier": "B"
+  },
+  {
+   "name": "INVENTORY::_INVENTORY_CHECK_HAS_AWARD",
+   "ns": "INVENTORY",
+   "fn": "_INVENTORY_CHECK_HAS_AWARD",
+   "hash": "0x97EF00AE2929FDB1",
+   "rva": "0x03E89700",
+   "args": 2,
+   "system": "Game inventory",
+   "tier": "B"
+  },
+  {
+   "name": "INVENTORY::_INVENTORY_COMMIT_BUY_AWARD",
+   "ns": "INVENTORY",
+   "fn": "_INVENTORY_COMMIT_BUY_AWARD",
+   "hash": "0x805257DB900F3DE4",
+   "rva": "0x03E89760",
+   "args": 2,
+   "system": "Game inventory",
+   "tier": "B"
+  },
+  {
+   "name": "INVENTORY::_INVENTORY_COMMIT_ITEMS",
+   "ns": "INVENTORY",
+   "fn": "_INVENTORY_COMMIT_ITEMS",
+   "hash": "0x33A0BCDC3D828DE9",
+   "rva": "0x03E899A0",
+   "args": 2,
+   "system": "Game inventory",
+   "tier": "B"
+  },
+  {
+   "name": "INVENTORY::_INVENTORY_COMMIT_ITEM_CHANGE",
+   "ns": "INVENTORY",
+   "fn": "_INVENTORY_COMMIT_ITEM_CHANGE",
+   "hash": "0xFE42D314AE5BFD32",
+   "rva": "0x03E89820",
+   "args": 2,
+   "system": "Game inventory",
+   "tier": "B"
+  },
+  {
+   "name": "INVENTORY::_INVENTORY_COMMIT_ITEM_REQUEST",
+   "ns": "INVENTORY",
+   "fn": "_INVENTORY_COMMIT_ITEM_REQUEST",
+   "hash": "0xC9EDCC5CD8AED9FD",
+   "rva": "0x03E898E0",
+   "args": 2,
+   "system": "Game inventory",
+   "tier": "B"
+  },
+  {
+   "name": "INVENTORY::_INVENTORY_CREATE_ITEM_COLLECTION_BY_REQUEST",
+   "ns": "INVENTORY",
+   "fn": "_INVENTORY_CREATE_ITEM_COLLECTION_BY_REQUEST",
+   "hash": "0x01E80CB455F4D57A",
+   "rva": "0x03E89BE0",
+   "args": 2,
+   "system": "Game inventory",
+   "tier": "B"
+  },
+  {
+   "name": "INVENTORY::_INVENTORY_CREATE_ITEM_COLLECTION_BY_SLOT",
+   "ns": "INVENTORY",
+   "fn": "_INVENTORY_CREATE_ITEM_COLLECTION_BY_SLOT",
+   "hash": "0x63DA4F4BDF9233AA",
+   "rva": "0x03E89CA0",
+   "args": 3,
+   "system": "Game inventory",
+   "tier": "B"
+  },
+  {
+   "name": "INVENTORY::_INVENTORY_DESTROY_ITEM_COLLECTION",
+   "ns": "INVENTORY",
+   "fn": "_INVENTORY_DESTROY_ITEM_COLLECTION",
+   "hash": "0x9BD7612F1564857B",
+   "rva": "0x03E89D60",
+   "args": 1,
+   "system": "Game inventory",
+   "tier": "B"
+  },
+  {
+   "name": "INVENTORY::_INVENTORY_FIND_GUID_FROM_ITEMID",
+   "ns": "INVENTORY",
+   "fn": "_INVENTORY_FIND_GUID_FROM_ITEMID",
+   "hash": "0xAAD84E6D43647EEB",
+   "rva": "0x03E89E90",
+   "args": 2,
+   "system": "Game inventory",
+   "tier": "B"
+  },
+  {
+   "name": "INVENTORY::_INVENTORY_GET_ASYNC_COLLECTION_STATE",
+   "ns": "INVENTORY",
+   "fn": "_INVENTORY_GET_ASYNC_COLLECTION_STATE",
+   "hash": "0x3F096D50335764C0",
+   "rva": "0x03E89FC0",
+   "args": 1,
+   "system": "Game inventory",
+   "tier": "B"
+  },
+  {
+   "name": "INVENTORY::_INVENTORY_GET_CHARACTER_ROOT_GUID",
+   "ns": "INVENTORY",
+   "fn": "_INVENTORY_GET_CHARACTER_ROOT_GUID",
+   "hash": "0x3A4F8A203A40DC55",
+   "rva": "0x03E8A080",
+   "args": 2,
+   "system": "Game inventory",
+   "tier": "B"
+  },
+  {
+   "name": "INVENTORY::_INVENTORY_GET_COLLECTION_INVENTORY_ID",
+   "ns": "INVENTORY",
+   "fn": "_INVENTORY_GET_COLLECTION_INVENTORY_ID",
+   "hash": "0x8F1FD60C134D4A0C",
+   "rva": "0x03E8A1A0",
+   "args": 1,
+   "system": "Game inventory",
+   "tier": "B"
+  },
+  {
+   "name": "INVENTORY::_INVENTORY_GET_INVENTORY_ITEM_CATEGORY",
+   "ns": "INVENTORY",
+   "fn": "_INVENTORY_GET_INVENTORY_ITEM_CATEGORY",
+   "hash": "0x370F26D5ED02CF31",
+   "rva": "0x03E8A390",
+   "args": 2,
+   "system": "Game inventory",
+   "tier": "B"
+  },
+  {
+   "name": "INVENTORY::_INVENTORY_GET_INVENTORY_OF_CHARACTER",
+   "ns": "INVENTORY",
+   "fn": "_INVENTORY_GET_INVENTORY_OF_CHARACTER",
+   "hash": "0xE31904351FEC1B2A",
+   "rva": "0x03E8A510",
+   "args": 1,
+   "system": "Game inventory",
+   "tier": "B"
+  },
+  {
+   "name": "INVENTORY::_INVENTORY_GET_IS_ITEM_TAGGED",
+   "ns": "INVENTORY",
+   "fn": "_INVENTORY_GET_IS_ITEM_TAGGED",
+   "hash": "0xBEE0057C21BA7283",
+   "rva": "0x03E8A570",
+   "args": 3,
+   "system": "Game inventory",
+   "tier": "B"
+  },
+  {
+   "name": "INVENTORY::_INVENTORY_GET_ITEM_IS_NEW",
+   "ns": "INVENTORY",
+   "fn": "_INVENTORY_GET_ITEM_IS_NEW",
+   "hash": "0x0AAC99DD4E228B5E",
+   "rva": "0x03E8A6A0",
+   "args": 2,
+   "system": "Game inventory",
+   "tier": "B"
+  },
+  {
+   "name": "INVENTORY::_INVENTORY_GET_MISSION_INVENTORY_OF_CHARACTER",
+   "ns": "INVENTORY",
+   "fn": "_INVENTORY_GET_MISSION_INVENTORY_OF_CHARACTER",
+   "hash": "0x5CC9FBE1A2B8EE20",
+   "rva": "0x03E8A8E0",
+   "args": 1,
+   "system": "Game inventory",
+   "tier": "B"
+  },
+  {
+   "name": "INVENTORY::_INVENTORY_IS_INVENTORY_ROOT_GUID",
+   "ns": "INVENTORY",
+   "fn": "_INVENTORY_IS_INVENTORY_ROOT_GUID",
+   "hash": "0xD3DDBD29249CD056",
+   "rva": "0x03E8A9A0",
+   "args": 2,
+   "system": "Game inventory",
+   "tier": "B"
+  },
+  {
+   "name": "INVENTORY::_INVENTORY_IS_ITEM_BUNDLE_ITEM_COUNT",
+   "ns": "INVENTORY",
+   "fn": "_INVENTORY_IS_ITEM_BUNDLE_ITEM_COUNT",
+   "hash": "0xE041D5177BD5F2F5",
+   "rva": "0x03E8A9F0",
+   "args": 2,
+   "system": "Game inventory",
+   "tier": "B"
+  },
+  {
+   "name": "INVENTORY::_INVENTORY_IS_ITEM_BUNDLE_ITEM_ID_AT_INDEX",
+   "ns": "INVENTORY",
+   "fn": "_INVENTORY_IS_ITEM_BUNDLE_ITEM_ID_AT_INDEX",
+   "hash": "0x223487AAD381956F",
+   "rva": "0x03E8AA50",
+   "args": 3,
+   "system": "Game inventory",
+   "tier": "B"
+  },
+  {
+   "name": "INVENTORY::_INVENTORY_IS_ITEM_KIT_ENTRY_AT_INDEX",
+   "ns": "INVENTORY",
+   "fn": "_INVENTORY_IS_ITEM_KIT_ENTRY_AT_INDEX",
+   "hash": "0x0B88DA9E042A8057",
+   "rva": "0x03E8AAB0",
+   "args": 6,
+   "system": "Game inventory",
+   "tier": "B"
+  },
+  {
+   "name": "INVENTORY::_INVENTORY_IS_MISSION_INVENTORY_ID_VALID",
+   "ns": "INVENTORY",
+   "fn": "_INVENTORY_IS_MISSION_INVENTORY_ID_VALID",
+   "hash": "0x59AA21A0E6CDE74E",
+   "rva": "0x03E8AB20",
+   "args": 1,
+   "system": "Game inventory",
+   "tier": "B"
+  },
+  {
+   "name": "INVENTORY::_INVENTORY_IS_RESTRICTED_INVENTORY_ID",
+   "ns": "INVENTORY",
+   "fn": "_INVENTORY_IS_RESTRICTED_INVENTORY_ID",
+   "hash": "0xB565F6212F904127",
+   "rva": "0x03E8AC30",
+   "args": 1,
+   "system": "Game inventory",
+   "tier": "B"
+  },
+  {
+   "name": "INVENTORY::_INVENTORY_IS_SCRIPT_INVENTORY_ID",
+   "ns": "INVENTORY",
+   "fn": "_INVENTORY_IS_SCRIPT_INVENTORY_ID",
+   "hash": "0xDD3CEDB4D0457EDD",
+   "rva": "0x03E8AC90",
+   "args": 1,
+   "system": "Game inventory",
+   "tier": "B"
+  },
+  {
+   "name": "INVENTORY::_INVENTORY_IS_UNRESTRICTED_INVENTORY_ID",
+   "ns": "INVENTORY",
+   "fn": "_INVENTORY_IS_UNRESTRICTED_INVENTORY_ID",
+   "hash": "0xDFD713058BEEB473",
+   "rva": "0x03E8ACF0",
+   "args": 1,
+   "system": "Game inventory",
+   "tier": "B"
+  },
+  {
+   "name": "INVENTORY::_INVENTORY_LISTENER_CREATE",
+   "ns": "INVENTORY",
+   "fn": "_INVENTORY_LISTENER_CREATE",
+   "hash": "0xE34EDF9C15A49831",
+   "rva": "0x03E8ADB0",
+   "args": 2,
+   "system": "Game inventory",
+   "tier": "B"
+  },
+  {
+   "name": "INVENTORY::_INVENTORY_LISTENER_DESTROY",
+   "ns": "INVENTORY",
+   "fn": "_INVENTORY_LISTENER_DESTROY",
+   "hash": "0x54BBBDF3456E23C5",
+   "rva": "0x03E8AED0",
+   "args": 1,
+   "system": "Game inventory",
+   "tier": "B"
+  },
+  {
+   "name": "INVENTORY::_INVENTORY_MOVE_INVENTORY_ITEM",
+   "ns": "INVENTORY",
+   "fn": "_INVENTORY_MOVE_INVENTORY_ITEM",
+   "hash": "0x6B17F62D4AAF7658",
+   "rva": "0x03E8AFA0",
+   "args": 2,
+   "system": "Game inventory",
+   "tier": "B"
+  },
+  {
+   "name": "INVENTORY::_INVENTORY_RELEASE_ITEM_LISTENER",
+   "ns": "INVENTORY",
+   "fn": "_INVENTORY_RELEASE_ITEM_LISTENER",
+   "hash": "0xBDAD82FDFA0F51C5",
+   "rva": "0x03E8B0C0",
+   "args": 1,
+   "system": "Game inventory",
+   "tier": "B"
+  },
+  {
+   "name": "INVENTORY::_INVENTORY_SELL_ITEM",
+   "ns": "INVENTORY",
+   "fn": "_INVENTORY_SELL_ITEM",
+   "hash": "0xBA84388F35C64927",
+   "rva": "0x03E8B110",
+   "args": 2,
+   "system": "Game inventory",
+   "tier": "B"
+  },
+  {
+   "name": "INVENTORY::_INVENTORY_SET_ITEM_CHANGED_CALLBACK",
+   "ns": "INVENTORY",
+   "fn": "_INVENTORY_SET_ITEM_CHANGED_CALLBACK",
+   "hash": "0xCF585BE8C3E5AD49",
+   "rva": "0x03E8B1D0",
+   "args": 3,
+   "system": "Game inventory",
+   "tier": "B"
+  },
+  {
+   "name": "INVENTORY::_INVENTORY_SET_TRANSACTION_INFO",
+   "ns": "INVENTORY",
+   "fn": "_INVENTORY_SET_TRANSACTION_INFO",
+   "hash": "0xB48FBC6D23CF4507",
+   "rva": "0x03E8B290",
+   "args": 3,
+   "system": "Game inventory",
+   "tier": "B"
+  },
+  {
+   "name": "INVENTORY::_INVENTORY_SET_TRANSACTION_ITEM_COLLECTION_INFO",
+   "ns": "INVENTORY",
+   "fn": "_INVENTORY_SET_TRANSACTION_ITEM_COLLECTION_INFO",
+   "hash": "0xDBEAF62AAB3C57DD",
+   "rva": "0x03E8B350",
+   "args": 2,
+   "system": "Game inventory",
+   "tier": "B"
+  },
+  {
+   "name": "INVENTORY::_INVENTORY_SET_TRANSFER_CALLBACK",
+   "ns": "INVENTORY",
+   "fn": "_INVENTORY_SET_TRANSFER_CALLBACK",
+   "hash": "0x7974A009B6EC32E0",
+   "rva": "0x03E8B410",
+   "args": 2,
+   "system": "Game inventory",
+   "tier": "B"
+  },
+  {
+   "name": "INVENTORY::_INVENTORY_SPEND_ITEM",
+   "ns": "INVENTORY",
+   "fn": "_INVENTORY_SPEND_ITEM",
+   "hash": "0xC18C6FA3D796192A",
+   "rva": "0x03E8B4D0",
+   "args": 2,
+   "system": "Game inventory",
+   "tier": "B"
+  },
+  {
+   "name": "INVENTORY::_INVENTORY_TRY_GET_ITEMS_BY_PATHSET",
+   "ns": "INVENTORY",
+   "fn": "_INVENTORY_TRY_GET_ITEMS_BY_PATHSET",
+   "hash": "0x3804B0766C7C3C45",
+   "rva": "0x03E8B730",
+   "args": 4,
+   "system": "Game inventory",
+   "tier": "B"
+  },
+  {
+   "name": "INVENTORY::_INVENTORY_TRY_GET_ITEMS_BY_PATHSET_DEEP",
+   "ns": "INVENTORY",
+   "fn": "_INVENTORY_TRY_GET_ITEMS_BY_PATHSET_DEEP",
+   "hash": "0x516AB3462C14431D",
+   "rva": "0x03E8B6D0",
+   "args": 4,
+   "system": "Game inventory",
+   "tier": "B"
+  },
+  {
+   "name": "INVENTORY::_INVENTORY_UNEQUIP_ITEM",
+   "ns": "INVENTORY",
+   "fn": "_INVENTORY_UNEQUIP_ITEM",
+   "hash": "0x14CF9C31606769B5",
+   "rva": "0x03E8B790",
+   "args": 2,
+   "system": "Game inventory",
+   "tier": "B"
+  },
+  {
+   "name": "INVENTORY::_INVENTORY_USE_STACKABLE_ITEM",
+   "ns": "INVENTORY",
+   "fn": "_INVENTORY_USE_STACKABLE_ITEM",
+   "hash": "0x57630A15EAAA0AC4",
+   "rva": "0x03E8B8B0",
+   "args": 2,
+   "system": "Game inventory",
+   "tier": "B"
+  },
+  {
+   "name": "INVENTORY::_MIRRORED_INVENTORY_HAS_PENDING_TRANSACTION",
+   "ns": "INVENTORY",
+   "fn": "_MIRRORED_INVENTORY_HAS_PENDING_TRANSACTION",
+   "hash": "0xC64DB284D4D105EB",
+   "rva": "0x03E8E650",
+   "args": 1,
+   "system": "Game inventory",
+   "tier": "B"
+  },
+  {
+   "name": "INVENTORY::_REMOVE_INVENTORY_GUID_FOR_MOVE",
+   "ns": "INVENTORY",
+   "fn": "_REMOVE_INVENTORY_GUID_FOR_MOVE",
+   "hash": "0xD7510256C5C1AE15",
+   "rva": "0x04A8BF40",
+   "args": 2,
+   "system": "Game inventory",
+   "tier": "B"
+  },
+  {
+   "name": "INVENTORY::_REMOVE_INVENTORY_ITEMS_BY_GUID",
+   "ns": "INVENTORY",
+   "fn": "_REMOVE_INVENTORY_ITEMS_BY_GUID",
+   "hash": "0x462AB879AFF3BBB1",
+   "rva": "0x04A8C000",
+   "args": 2,
+   "system": "Game inventory",
+   "tier": "B"
+  },
+  {
+   "name": "INVENTORY::_RESET_LONGARM_CARRY_LIMIT",
+   "ns": "INVENTORY",
+   "fn": "_RESET_LONGARM_CARRY_LIMIT",
+   "hash": "0xE099B0504524EC04",
+   "rva": "0x04A8D840",
+   "args": 1,
+   "system": "Game inventory",
+   "tier": "B"
+  },
+  {
+   "name": "INVENTORY::_SET_ITEM_FOR_ENTITY",
+   "ns": "INVENTORY",
+   "fn": "_SET_ITEM_FOR_ENTITY",
+   "hash": "0x9B10D2F10DC7C11E",
+   "rva": "0x03E90980",
+   "args": 4,
+   "system": "Game inventory",
+   "tier": "B"
+  },
+  {
+   "name": "INVENTORY::_SET_LONGARM_CARRY_LIMIT",
+   "ns": "INVENTORY",
+   "fn": "_SET_LONGARM_CARRY_LIMIT",
+   "hash": "0x8534B36C6846E0EF",
+   "rva": "0x04A90490",
+   "args": 2,
+   "system": "Game inventory",
+   "tier": "B"
+  },
+  {
+   "name": "ITEMDATABASE::ITEMDATABASE_FILLOUT_ITEM_BY_NAME",
+   "ns": "ITEMDATABASE",
+   "fn": "ITEMDATABASE_FILLOUT_ITEM_BY_NAME",
+   "hash": "0x82CBE33BD59EF411",
+   "rva": "0x03E8CE50",
+   "args": 3,
+   "system": "Item database",
+   "tier": "B"
+  },
+  {
+   "name": "ITEMDATABASE::_GET_CONTENT_ITEM_FLAGS",
+   "ns": "ITEMDATABASE",
+   "fn": "_GET_CONTENT_ITEM_FLAGS",
+   "hash": "0xC2FB115B1654CE7E",
+   "rva": "0x04A82540",
+   "args": 2,
+   "system": "Item database",
+   "tier": "B"
+  },
+  {
+   "name": "ITEMDATABASE::_GET_INSTANCE_GUID",
+   "ns": "ITEMDATABASE",
+   "fn": "_GET_INSTANCE_GUID",
+   "hash": "0xCF9E785D13044A44",
+   "rva": "0x04A834A0",
+   "args": 1,
+   "system": "Item database",
+   "tier": "B"
+  },
+  {
+   "name": "ITEMDATABASE::_GET_INSTANCE_GUID_FROM_KEY",
+   "ns": "ITEMDATABASE",
+   "fn": "_GET_INSTANCE_GUID_FROM_KEY",
+   "hash": "0x2C6B60F41C27E554",
+   "rva": "0x04A83450",
+   "args": 1,
+   "system": "Item database",
+   "tier": "B"
+  },
+  {
+   "name": "ITEMDATABASE::_GET_INSTANCE_ITEM_DATABASE_KEY",
+   "ns": "ITEMDATABASE",
+   "fn": "_GET_INSTANCE_ITEM_DATABASE_KEY",
+   "hash": "0xD5EB6B16E95E5493",
+   "rva": "0x04A834F0",
+   "args": 1,
+   "system": "Item database",
+   "tier": "B"
+  },
+  {
+   "name": "ITEMDATABASE::_GET_INSTANCE_ITEM_HASH",
+   "ns": "ITEMDATABASE",
+   "fn": "_GET_INSTANCE_ITEM_HASH",
+   "hash": "0x15A1B2441A62C3A7",
+   "rva": "0x04A83580",
+   "args": 1,
+   "system": "Item database",
+   "tier": "B"
+  },
+  {
+   "name": "ITEMDATABASE::_GET_INSTANCE_ITEM_HAS_SPAWN_POINT",
+   "ns": "ITEMDATABASE",
+   "fn": "_GET_INSTANCE_ITEM_HAS_SPAWN_POINT",
+   "hash": "0xAABEA727DE03C1ED",
+   "rva": "0x04A83540",
+   "args": 1,
+   "system": "Item database",
+   "tier": "B"
+  },
+  {
+   "name": "ITEMDATABASE::_GET_INSTANCE_ITEM_STATUS",
+   "ns": "ITEMDATABASE",
+   "fn": "_GET_INSTANCE_ITEM_STATUS",
+   "hash": "0xC61CC6A37AB3C49F",
+   "rva": "0x04A835C0",
+   "args": 1,
+   "system": "Item database",
+   "tier": "B"
+  },
+  {
+   "name": "ITEMDATABASE::_GET_INSTANCE_ITEM_VISIBLE",
+   "ns": "ITEMDATABASE",
+   "fn": "_GET_INSTANCE_ITEM_VISIBLE",
+   "hash": "0xD9BCAEDBF52DD574",
+   "rva": "0x04A83600",
+   "args": 1,
+   "system": "Item database",
+   "tier": "B"
+  },
+  {
+   "name": "ITEMDATABASE::_GET_ITEM_CATEGORY",
+   "ns": "ITEMDATABASE",
+   "fn": "_GET_ITEM_CATEGORY",
+   "hash": "0x84DF289BC5755C43",
+   "rva": "0x04A83C50",
+   "args": 1,
+   "system": "Item database",
+   "tier": "B"
+  },
+  {
+   "name": "ITEMDATABASE::_GET_ITEM_PARENT_KEY",
+   "ns": "ITEMDATABASE",
+   "fn": "_GET_ITEM_PARENT_KEY",
+   "hash": "0xE3D22B2FE484F784",
+   "rva": "0x04A83CB0",
+   "args": 1,
+   "system": "Item database",
+   "tier": "B"
+  },
+  {
+   "name": "ITEMDATABASE::_GET_MODIFIER_ITEM_KEYS",
+   "ns": "ITEMDATABASE",
+   "fn": "_GET_MODIFIER_ITEM_KEYS",
+   "hash": "0x8C34ACCDBCC0A7F5",
+   "rva": "0x04A84850",
+   "args": 2,
+   "system": "Item database",
+   "tier": "B"
+  },
+  {
+   "name": "ITEMDATABASE::_GET_MODIFIER_TAGS",
+   "ns": "ITEMDATABASE",
+   "fn": "_GET_MODIFIER_TAGS",
+   "hash": "0x505F442D9B201ACE",
+   "rva": "0x04A84980",
+   "args": 2,
+   "system": "Item database",
+   "tier": "B"
+  },
+  {
+   "name": "ITEMDATABASE::_ITEMDATABASE_DOES_ITEM_HAVE_ANY_TAG",
+   "ns": "ITEMDATABASE",
+   "fn": "_ITEMDATABASE_DOES_ITEM_HAVE_ANY_TAG",
+   "hash": "0x3B4847F6025E2FB2",
+   "rva": "0x03E8CA20",
+   "args": 5,
+   "system": "Item database",
+   "tier": "B"
+  },
+  {
+   "name": "ITEMDATABASE::_ITEMDATABASE_DOES_PRICE_MODIFIER_APPLY",
+   "ns": "ITEMDATABASE",
+   "fn": "_ITEMDATABASE_DOES_PRICE_MODIFIER_APPLY",
+   "hash": "0xD60FBEFE15804600",
+   "rva": "0x03E8CAF0",
+   "args": 3,
+   "system": "Item database",
+   "tier": "B"
+  },
+  {
+   "name": "ITEMDATABASE::_ITEMDATABASE_FILLOUT_BUY_AWARD_PRICE_MODIFIERS",
+   "ns": "ITEMDATABASE",
+   "fn": "_ITEMDATABASE_FILLOUT_BUY_AWARD_PRICE_MODIFIERS",
+   "hash": "0x3ACEE1955E2D7A53",
+   "rva": "0x03E8CD30",
+   "args": 3,
+   "system": "Item database",
+   "tier": "B"
+  },
+  {
+   "name": "ITEMDATABASE::_ITEMDATABASE_GET_AWARD_ITEMS",
+   "ns": "ITEMDATABASE",
+   "fn": "_ITEMDATABASE_GET_AWARD_ITEMS",
+   "hash": "0x47B8464CA68E127D",
+   "rva": "0x03E8D1C0",
+   "args": 3,
+   "system": "Item database",
+   "tier": "B"
+  },
+  {
+   "name": "ITEMDATABASE::_ITEMDATABASE_GET_AWARD_POOL_ITEM_AT_INDEX",
+   "ns": "ITEMDATABASE",
+   "fn": "_ITEMDATABASE_GET_AWARD_POOL_ITEM_AT_INDEX",
+   "hash": "0x8F4C0D000EAB7E44",
+   "rva": "0x03E8D100",
+   "args": 3,
+   "system": "Item database",
+   "tier": "B"
+  },
+  {
+   "name": "ITEMDATABASE::_ITEMDATABASE_GET_AWARD_POOL_ITEM_COUNT",
+   "ns": "ITEMDATABASE",
+   "fn": "_ITEMDATABASE_GET_AWARD_POOL_ITEM_COUNT",
+   "hash": "0xCBAAABFE40F0766F",
+   "rva": "0x03E8D160",
+   "args": 2,
+   "system": "Item database",
+   "tier": "B"
+  },
+  {
+   "name": "ITEMDATABASE::_ITEMDATABASE_GET_BUNDLE_ITEM_DATA",
+   "ns": "ITEMDATABASE",
+   "fn": "_ITEMDATABASE_GET_BUNDLE_ITEM_DATA",
+   "hash": "0xA3D6688E35566E81",
+   "rva": "0x03E8D400",
+   "args": 4,
+   "system": "Item database",
+   "tier": "B"
+  },
+  {
+   "name": "ITEMDATABASE::_ITEMDATABASE_GET_BUNDLE_PRICE_MODIFIERS",
+   "ns": "ITEMDATABASE",
+   "fn": "_ITEMDATABASE_GET_BUNDLE_PRICE_MODIFIERS",
+   "hash": "0x3FBA615FA8BDD24A",
+   "rva": "0x03E8D460",
+   "args": 3,
+   "system": "Item database",
+   "tier": "B"
+  },
+  {
+   "name": "ITEMDATABASE::_ITEMDATABASE_GET_ITEM_SHOP_COST",
+   "ns": "ITEMDATABASE",
+   "fn": "_ITEMDATABASE_GET_ITEM_SHOP_COST",
+   "hash": "0xD69755B93B2427DE",
+   "rva": "0x03E8DA70",
+   "args": 6,
+   "system": "Item database",
+   "tier": "B"
+  },
+  {
+   "name": "ITEMDATABASE::_ITEMDATABASE_GET_ITEM_SHOP_MODIFIER_INFO",
+   "ns": "ITEMDATABASE",
+   "fn": "_ITEMDATABASE_GET_ITEM_SHOP_MODIFIER_INFO",
+   "hash": "0xF84A314BE7F31CCE",
+   "rva": "0x03E8DAE0",
+   "args": 3,
+   "system": "Item database",
+   "tier": "B"
+  },
+  {
+   "name": "ITEMDATABASE::_ITEMDATABASE_GET_ITEM_SHOP_OVERRIDES_COUNT",
+   "ns": "ITEMDATABASE",
+   "fn": "_ITEMDATABASE_GET_ITEM_SHOP_OVERRIDES_COUNT",
+   "hash": "0x007D089A5F4A8CBA",
+   "rva": "0x03E8DBA0",
+   "args": 2,
+   "system": "Item database",
+   "tier": "B"
+  },
+  {
+   "name": "ITEMDATABASE::_ITEMDATABASE_GET_ITEM_SHOP_OVERRIDE_INFO",
+   "ns": "ITEMDATABASE",
+   "fn": "_ITEMDATABASE_GET_ITEM_SHOP_OVERRIDE_INFO",
+   "hash": "0xF1F90ECDD790EABF",
+   "rva": "0x03E8DB40",
+   "args": 4,
+   "system": "Item database",
+   "tier": "B"
+  },
+  {
+   "name": "ITEMDATABASE::_ITEMDATABASE_GET_ITEM_SOURCE_LIST",
+   "ns": "ITEMDATABASE",
+   "fn": "_ITEMDATABASE_GET_ITEM_SOURCE_LIST",
+   "hash": "0x8BFBFDE2CEE11699",
+   "rva": "0x03E8DC00",
+   "args": 3,
+   "system": "Item database",
+   "tier": "B"
+  },
+  {
+   "name": "ITEMDATABASE::_ITEMDATABASE_GET_ITEM_SOURCE_RULES",
+   "ns": "ITEMDATABASE",
+   "fn": "_ITEMDATABASE_GET_ITEM_SOURCE_RULES",
+   "hash": "0xA5E78ACDE0708B78",
+   "rva": "0x03E8DC60",
+   "args": 3,
+   "system": "Item database",
+   "tier": "B"
+  },
+  {
+   "name": "ITEMDATABASE::_ITEMDATABASE_GET_ITEM_TINT_INDEX",
+   "ns": "ITEMDATABASE",
+   "fn": "_ITEMDATABASE_GET_ITEM_TINT_INDEX",
+   "hash": "0x0EDEAC7A7A8ED961",
+   "rva": "0x03E8DD90",
+   "args": 2,
+   "system": "Item database",
+   "tier": "B"
+  },
+  {
+   "name": "ITEMDATABASE::_ITEMDATABASE_IS_AWARD_DISABLED",
+   "ns": "ITEMDATABASE",
+   "fn": "_ITEMDATABASE_IS_AWARD_DISABLED",
+   "hash": "0x3E2BAA92DAD86190",
+   "rva": "0x03E8DDF0",
+   "args": 2,
+   "system": "Item database",
+   "tier": "B"
+  },
+  {
+   "name": "ITEMDATABASE::_ITEMDATABASE_IS_ITEM_BLOCKED",
+   "ns": "ITEMDATABASE",
+   "fn": "_ITEMDATABASE_IS_ITEM_BLOCKED",
+   "hash": "0x5244C93E0454924A",
+   "rva": "0x03E8DFD0",
+   "args": 1,
+   "system": "Item database",
+   "tier": "B"
+  },
+  {
+   "name": "ITEMDATABASE::_ITEMDATABASE_IS_SOURCE_LIST_ITEM",
+   "ns": "ITEMDATABASE",
+   "fn": "_ITEMDATABASE_IS_SOURCE_LIST_ITEM",
+   "hash": "0xD790C2F4B1F419C5",
+   "rva": "0x03E8E090",
+   "args": 5,
+   "system": "Item database",
+   "tier": "B"
+  },
+  {
+   "name": "OBJECT::BLOCK_PICKUP_FROM_PLAYER_COLLECTION",
+   "ns": "OBJECT",
+   "fn": "BLOCK_PICKUP_FROM_PLAYER_COLLECTION",
+   "hash": "0x8F449242470AF9DF",
+   "rva": "0x04C17810",
+   "args": 3,
+   "system": "World pickups",
+   "tier": "B"
+  },
+  {
+   "name": "OBJECT::CREATE_PICKUP_ROTATE",
+   "ns": "OBJECT",
+   "fn": "CREATE_PICKUP_ROTATE",
+   "hash": "0x81F5674876E7FB8D",
+   "rva": "0x04C12BA0",
+   "args": 15,
+   "system": "World pickups",
+   "tier": "B"
+  },
+  {
+   "name": "OBJECT::HIDE_PORTABLE_PICKUP_WHEN_DETACHED",
+   "ns": "OBJECT",
+   "fn": "HIDE_PORTABLE_PICKUP_WHEN_DETACHED",
+   "hash": "0x72B6A7519D066200",
+   "rva": "0x04C17870",
+   "args": 3,
+   "system": "World pickups",
+   "tier": "B"
+  },
+  {
+   "name": "OBJECT::IS_PICKUP_WEAPON_OBJECT_VALID",
+   "ns": "OBJECT",
+   "fn": "IS_PICKUP_WEAPON_OBJECT_VALID",
+   "hash": "0xFC9F28BE7220A67E",
+   "rva": "0x04C14230",
+   "args": 2,
+   "system": "World pickups",
+   "tier": "B"
+  },
+  {
+   "name": "OBJECT::SET_PICKUP_HIDDEN_WHEN_UNCOLLECTABLE",
+   "ns": "OBJECT",
+   "fn": "SET_PICKUP_HIDDEN_WHEN_UNCOLLECTABLE",
+   "hash": "0x9EA506425251CEF5",
+   "rva": "0x04C178D0",
+   "args": 3,
+   "system": "World pickups",
+   "tier": "B"
+  },
+  {
+   "name": "OBJECT::_CREATE_PICKUP_OBJECT_ASYNC",
+   "ns": "OBJECT",
+   "fn": "_CREATE_PICKUP_OBJECT_ASYNC",
+   "hash": "0x5E25DF8A99A4AFA9",
+   "rva": "0x04C12B10",
+   "args": 16,
+   "system": "World pickups",
+   "tier": "B"
+  },
+  {
+   "name": "OBJECT::_SET_ENTITY_FLAG_PICKUP_PLACED",
+   "ns": "OBJECT",
+   "fn": "_SET_ENTITY_FLAG_PICKUP_PLACED",
+   "hash": "0x1CA2A6463CAA602A",
+   "rva": "0x04C16B40",
+   "args": 3,
+   "system": "World pickups",
+   "tier": "B"
+  },
+  {
+   "name": "OBJECT::_SET_ENTITY_PICKUP_REGISTERED",
+   "ns": "OBJECT",
+   "fn": "_SET_ENTITY_PICKUP_REGISTERED",
+   "hash": "0x2C5AF4C43264E58B",
+   "rva": "0x04C16C60",
+   "args": 3,
+   "system": "World pickups",
+   "tier": "B"
+  }
+ ]
+}

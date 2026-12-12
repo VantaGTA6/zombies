@@ -1,4 +1,13 @@
 # Backups and local notes
-*.luau.*
-*.md
-!README.md
+*.luau.bak
+*.luau.orig
+notes/
+
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
+
+# local machine configuration and runtime captures (never commit)
+tools/runtime.local.json
+.runtime/

@@ -38,3 +38,25 @@ An open-world zombie survival mod written as a VISE Luau script. It aims for a D
 - Horde music starts, but no working stop event has been found yet. Switch music off in the menu if it bothers you.
 - Parked empty cars stay in the world.
 - Some natives in VISE's index have guessed signatures, and calling them can hang or crash the game even inside `pcall`. The mod only uses natives that have been tried in game.
+
+## Survival systems (Vanta)
+
+The rest of this repository is the survival layer built around the zombie mode, as separate VISE
+Luau scripts that share one item and inventory core:
+
+| Path | What |
+|---|---|
+| `mods/lib/vanta_core*` | pure-Luau items, inventory, events and persistence (no natives) |
+| `mods/vanta-inventory/` | inventory owner, loot containers, inventory page |
+| `mods/vanta-survival/` | hunger, thirst and consumable effects |
+| `mods/vanta-fuel/` | fuel, refuel and engine wear |
+| `mods/vanta-crafting/` | recipes at a workbench |
+| `mods/vanta-dealer/` | NPC dealers trading for cash |
+| `mods/vanta-drops/` | timed supply drops |
+| `mods/vehicle-access/` | unlock, condition and traffic tools |
+| `probes/` | runtime-owner probes for unproven natives |
+| `tests/` | offline Luau tests: `python -I tools/run_luau_tests.py` |
+| `data/` | snapshot of the native catalog from the team's natives repository, for evidence lookups |
+
+Start at [`AGENTS.md`](AGENTS.md); current state is in `management/STATUS.md`, work items in
+`management/TASKS.md`, and in-game evidence in `research/RUNTIME-LEDGER.md`.

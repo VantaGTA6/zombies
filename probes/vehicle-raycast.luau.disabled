@@ -1,0 +1,73 @@
+-- ARCHIVED: caused a runtime crash in v0.2. DO NOT INSTALL OR RUN.
+-- Isolated GTA VI 1.0.2.1 read-only raycast experiment.
+-- Press top-row 2 once. No vehicle setters. No automatic new probes.
+local pending = nil
+local used = false
+local elapsed = 0.0
+local function log(msg: string)
+    vise.log("[vehicle-access] RAY " .. msg)
+end
+local function call(name: string, sig: string, ...)
+    return pcall(vise.native.call, name, sig, ...)
+end
+local poll
+local function start()
+    if used or pending ~= nil then
+        log("one-shot already used; no repeat")
+        return
+    end
+    local ok, ped = call("PLAYER::PLAYER_PED_ID", "->h")
+    if not ok or not vise.native.handle_valid(ped) then log("NO PED"); return end
+    local c,x,y,z = call("CAMERA::GET_GAMEPLAY_CAM_COORD", "->v3")
+    local r,pitch,_,yaw = call("CAMERA::GET_GAMEPLAY_CAM_ROT", "i32->v3", 2)
+    if not c or not r or type(x)~="number" or type(y)~="number" or type(z)~="number" or type(pitch)~="number" or type(yaw)~="number" then
+        log("CAMERA ERROR"); return
+    end
+    local cp=math.cos(pitch)
+    local tx,ty,tz=x-math.sin(yaw)*cp*12,y+math.cos(yaw)*cp*12,z+math.sin(pitch)*12
+    -- Allocate generously before starting; actual entity handle is 16 bytes.
+    local hit,point,normal,entity=buffer.create(64),buffer.create(64),buffer.create(64),buffer.create(64)
+    used=true
+    log(string.format("SYNC START flags=2 options=7 camera=(%.2f,%.2f,%.2f) end=(%.2f,%.2f,%.2f)",x,y,z,tx,ty,tz))
+    local ok_s,id=call("SHAPETEST::START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE","v3,v3,i32,h,i32->i32",x,y,z,tx,ty,tz,2,ped,7)
+    if not ok_s or type(id)~="number" or id==0 or id==-1 then log("START FAIL "..tostring(id)); return end
+    log("START OK id="..tostring(id))
+    pending={id=id,ped=ped,hit=hit,point=point,normal=normal,entity=entity,reads=0}
+    elapsed=0
+    poll(0.10)
+end
+poll = function(dt: number)
+    local p=pending
+    if p==nil then return end
+    elapsed+=dt
+    if elapsed<0.10 then return end
+    elapsed=0
+    p.reads+=1
+    log("RESULT BEGIN read="..tostring(p.reads))
+    local ok,status=call("SHAPETEST::GET_SHAPE_TEST_RESULT","i32,buf,buf,buf,buf,b->u32",p.id,p.hit,p.point,p.normal,p.entity,false)
+    if not ok then pending=nil; log("RESULT ERROR "..tostring(status)); return end
+    log("RESULT status="..tostring(status))
+    -- Synchronous trial: only one result call, no delayed retries.
+    pending=nil
+    if status~=2 then log("RESULT not ready/invalid; stopped"); return end
+    local hit=buffer.readu32(p.hit,0)
+    local veh=buffer.readstring(p.entity,0,16)
+    log("READY hit="..tostring(hit).." handle_valid="..tostring(vise.native.handle_valid(veh)))
+    if hit==0 or not vise.native.handle_valid(veh) then log("NO ENTITY"); return end
+    local a,exists=call("ENTITY::DOES_ENTITY_EXIST","h->b",veh)
+    if not a or exists~=true then log("INVALID ENTITY"); return end
+    local b,isveh=call("ENTITY::IS_ENTITY_A_VEHICLE","h->b",veh)
+    if not b or isveh~=true then log("HIT NON-VEHICLE"); return end
+    local c,px,py,pz=call("ENTITY::GET_ENTITY_COORDS","h,b->v3",p.ped,true)
+    local v,vx,vy,vz=call("ENTITY::GET_ENTITY_COORDS","h,b->v3",veh,true)
+    if c and v and type(px)=="number" and type(py)=="number" and type(pz)=="number" and type(vx)=="number" and type(vy)=="number" and type(vz)=="number" then
+        local dx,dy,dz=vx-px,vy-py,vz-pz
+        log(string.format("HIT VEHICLE distance=%.2fm",math.sqrt(dx*dx+dy*dy+dz*dz)))
+    else log("HIT VEHICLE distance unknown") end
+end
+vise.on_tick(function(dt: number)
+    if not vise.native.available() then return end
+    if pending~=nil then poll(dt); return end
+    if vise.input.just_pressed(0x32) and not vise.input.is_down("CTRL") and not vise.input.is_down("SHIFT") and not vise.input.is_down("ALT") then start() end
+end)
+log("ready v0.2; key=2; synchronous read-only")
