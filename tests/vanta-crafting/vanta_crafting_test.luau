@@ -267,6 +267,39 @@ t.test("a take answered after its timeout is given back", function()
 	t.truthy(held ~= nil)
 end)
 
+t.test("a refused late give-back is logged as lost, not as returned", function()
+	boot()
+	tick(1)
+	bench_with(1)
+	inv.silent["take cloth"] = true
+	craft(3)
+	tick(16)
+	local id = next(inv.held)
+	inv.items.cloth -= 2
+	inv.refuse["give cloth"] = "no_space"
+	vise.events.emit("vanta_inventory:result", { op = "take", ok = true, item = "cloth", count = 2, request = id })
+	tick(1)
+	t.truthy(has_log("LOST cloth x2 taken after the timeout: give back refused (no_space)"))
+	t.falsy(has_log("gave back cloth"))
+	t.truthy(has_notice("Could not return Cloth"))
+end)
+
+t.test("request ids carry a per-load token", function()
+	boot()
+	tick(1)
+	bench_with(3)
+	craft(15)
+	local first = vise.logs
+	local tokens = {}
+	for _, line in first do
+		local tok = string.match(line, "vanta%-crafting:(%x+):%d+")
+		if tok then
+			tokens[tok] = true
+		end
+	end
+	t.truthy(next(tokens) ~= nil, "ids have a token")
+end)
+
 t.test("vanta-inventory not running: nothing happens, the player is told", function()
 	boot(nil, false, true)
 	tick(1)

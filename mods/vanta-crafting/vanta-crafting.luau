@@ -350,6 +350,9 @@ local tx_wait: any = nil -- { id, at, op, item, count } the request tx waits for
 local answers: { [string]: any } = {} -- request id -> result payload, filled by the handler
 local late: { [string]: any } = {} -- timed-out requests: { op, item, count, at }
 local next_request = 0
+-- A token per load, so an answer to a request made before a reload never matches a new one.
+local LOAD_TOKEN = string.match(tostring({}), "(%x%x%x%x%x%x)$") or "0"
+local refunds_out: { [string]: any } = {} -- late-take refunds waiting for their answer
 local restore_requested = false
 local queried = false
 local crafted_total = 0
@@ -403,7 +406,7 @@ end)
 -- Sends one request; returns its id, or nil when nobody listens.
 local function send(op: string, item: string, count: number): string?
 	next_request += 1
-	local id = "vanta-crafting:" .. next_request
+	local id = "vanta-crafting:" .. LOAD_TOKEN .. ":" .. next_request
 	local ok, delivered = pcall(vise.events.emit, "vanta_inventory:" .. op, { item = item, count = count, request = id })
 	if not ok or delivered == 0 then
 		log(string.format("%s %s x%d not delivered (%s)", op, item, count, if ok then "no vanta-inventory listening" else tostring(delivered)))
@@ -485,17 +488,38 @@ local function handle_late()
 			late[id] = nil
 			log(string.format("late answer to %s %s x%d: %s", req.op, req.item, req.count, if a.ok then "ok" else tostring(a.code)))
 			if a.ok and req.op == "take" then
-				if send("give", req.item, req.count) then
-					log("gave back " .. req.item .. " x" .. req.count .. " taken after the timeout")
+				local rid = send("give", req.item, req.count)
+				if rid then
+					refunds_out[rid] = { item = req.item, count = req.count, at = clock }
+					log(string.format("giving back %s x%d taken after the timeout (%s)", req.item, req.count, rid))
+				else
+					log(string.format("LOST %s x%d taken after the timeout: inventory not running", req.item, req.count))
+					notify("Could not return " .. (NAMES[req.item] or req.item) .. "; see the log.")
 				end
 			end
 		elseif clock - req.at > 60 then
 			late[id] = nil
 		end
 	end
-	-- Answers nobody waits for (old or foreign ids) are dropped.
+	for id, r in table.clone(refunds_out) do
+		local a = answers[id]
+		if a ~= nil then
+			answers[id] = nil
+			refunds_out[id] = nil
+			if a.ok then
+				log(string.format("gave back %s x%d taken after the timeout", r.item, r.count))
+			else
+				log(string.format("LOST %s x%d taken after the timeout: give back refused (%s)", r.item, r.count, tostring(a.code)))
+				notify("Could not return " .. (NAMES[r.item] or r.item) .. "; see the log.")
+			end
+		elseif clock - r.at > CONFIG.result_timeout then
+			refunds_out[id] = nil
+			log(string.format("no answer to the give back of %s x%d (%s)", r.item, r.count, id))
+		end
+	end
+	-- Answers nobody waits for (old or foreign ids, test gives) are dropped.
 	for id in table.clone(answers) do
-		if (tx_wait == nil or tx_wait.id ~= id) and late[id] == nil then
+		if (tx_wait == nil or tx_wait.id ~= id) and late[id] == nil and refunds_out[id] == nil then
 			answers[id] = nil
 		end
 	end

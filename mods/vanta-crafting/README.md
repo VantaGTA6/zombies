@@ -96,7 +96,7 @@ handler. The unload handler removes prompts for `reload` and `removed`, but not 
 Offline: `python -I tools/run_luau_tests.py vanta-crafting` runs two files.
 - 15 model cases, including an exhaustive check that no sequence of answers gives out more than
   it took in.
-- 17 whole-script cases, against a fake all-or-nothing inventory.
+- 19 whole-script cases, against a fake all-or-nothing inventory.
 
 In game: the step-by-step script with the expected `vise.log` lines is in
 `management/handoffs/T-503.md`. Every line of this mod starts with `[vanta-crafting]`:
@@ -119,6 +119,19 @@ In game: the step-by-step script with the expected `vise.log` lines is in
 - The weight and slot check is left to `vanta-inventory`. A craft that does not fit is refused
   with every input given back.
 - Recipes are content: weights, times and balance are a first guess.
+- **Prototype exception to MOD-CONTRACT rule 5.** The NUMPAD2 test give, which hands out a
+  recipe's inputs for free, is on by default so the owner can test without loot. It must be
+  removed, or put behind a setting, before the mod is called done. `vanta-fuel`'s Shift+0 is the
+  same.
+- `vise.mods.restore_all` removes the prompts and cancels a craft timer. The mod keeps running,
+  so a workbench in range shows its prompt again on the next scan. This matches
+  `vanta-inventory`'s containers.
+  - A transaction in progress is left to finish. It is atomic, and on 0.4.0 it normally completes
+    inside one tick.
+- Request ids are `vanta-crafting:<load token>:<n>`. An answer to a request made before a reload
+  never matches a new one.
+- A give-back after a late "ok" is tracked to its own answer. A refused give-back is logged as
+  `LOST` and shown in a notice.
 
 ## Provenance and licence
 
