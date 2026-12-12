@@ -460,6 +460,18 @@ t.test("jerry can used from the inventory page while in the car refuels it", fun
 	t.eq(#inv.requests, 0)
 end)
 
+t.test("item_consumed from another inventory is ignored", function()
+	boot()
+	world.in_car = true
+	tick(1)
+	local v = car()
+	v.fuel = 5
+	vise.events.emit("vanta_inventory:item_consumed", { inventory = "crate:p1", item = "jerry_can" })
+	tick(1)
+	t.near(v.fuel, 5, 1e-9)
+	t.eq(#inv.requests, 0)
+end)
+
 t.test("hotwire method: throttle disabled once, restored on refuel", function()
 	boot()
 	mod.CONFIG.stop_method = "hotwire"
@@ -534,6 +546,82 @@ t.test("restore_all removes prompts and releases engines on the next tick", func
 	tick(1)
 	t.truthy(has_log("restore_all: prompts removed, engines released"))
 	t.truthy(has_log("RELEASE v1 (restore_all)"))
+end)
+
+t.test("restore_all while driving an empty car: not stopped again until refuelled", function()
+	boot()
+	world.in_car = true
+	tick(1)
+	local v = car()
+	v.fuel = 0
+	world.running = true
+	tick(2)
+	t.truthy(v.stopped)
+	vise.events.emit("vise.mods.restore_all", nil)
+	tick(1)
+	local n = #engine_calls
+	world.running = true
+	tick(8, 0.1)
+	t.eq(#engine_calls, n, "no engine-off call after restore_all")
+	t.truthy(v.suspended)
+	-- a refuel ends the suspension; a later empty tank stops it again
+	vise.events.emit("vanta_inventory:item_consumed", { inventory = "player", item = "jerry_can" })
+	tick(1)
+	t.falsy(v.suspended)
+	v.fuel = 0
+	world.running = true
+	tick(2)
+	t.truthy(#engine_calls > n)
+end)
+
+t.test("a second press while a request is pending sends nothing", function()
+	boot()
+	world.in_car = true
+	tick(1)
+	car().fuel = 5
+	get_out()
+	inv.alive = false -- no answer: the first request stays pending
+	local id = mod.prompts.jerry
+	Prompt._press(id)
+	tick(1)
+	Prompt._press(id)
+	tick(1)
+	local pending_count = 0
+	for _ in mod.pending do
+		pending_count += 1
+	end
+	t.eq(pending_count, 1)
+end)
+
+t.test("an answer after the timeout gives the item back", function()
+	boot()
+	world.in_car = true
+	tick(1)
+	local v = car()
+	v.fuel = 5
+	get_out()
+	inv.alive = false
+	press_prompt("jerry")
+	tick(16) -- times out
+	t.truthy(has_notice("Vanta Inventory did not answer."))
+	inv.alive = true
+	inv.items.jerry_can -= 1 -- what the slow inventory took
+	vise.events.emit("vanta_inventory:result", { op = "take", ok = true, item = "jerry_can", count = 1, request = "vanta-fuel:1" })
+	tick(1)
+	t.near(v.fuel, 5, 1e-9)
+	t.truthy(has_log("late answer to take jerry_can: true"))
+	t.eq(inv.requests[#inv.requests].op, "give")
+	t.eq(inv.items.jerry_can, 2)
+end)
+
+t.test("game damage at 0 is reported as failing, not as stopped by the mod", function()
+	boot()
+	world.health = 0
+	world.in_car, world.running = true, true
+	tick(2)
+	t.truthy(has_notice("Engine failing"))
+	t.falsy(has_notice("Engine worn out"))
+	t.eq(#engine_calls, 0)
 end)
 
 t.test("natives failing: the script keeps running and logs once", function()

@@ -84,7 +84,7 @@ the ledger.
 | `ENTITY::GET_ENTITY_SPEED` (`0x5ACC207E04945AEF`) | `h->f32` (VISE treats it as m/s) | none | static; **check step** |
 | `ENTITY::GET_ENTITY_COORDS` (`0x6C660BB25792A0F9`) | `h,b->v3` (`true`) | none of its own | static |
 | `VEHICLE::SET_VEHICLE_ENGINE_ON` (`0x3465D18749B305EB`) | `h,b,b,b->`: `(false, true, true)` to stop, `(false, true, false)` to release | none; VISE only calls `(true, true, false)` | static; the meaning of the bools is **unknown**; **check step** |
-| `VEHICLE::SET_VEHICLE_NEEDS_TO_BE_HOTWIRED` | `h,b->` | L-008 | runtime-confirmed (only with `stop_method = "hotwire"`) |
+| `VEHICLE::SET_VEHICLE_NEEDS_TO_BE_HOTWIRED` (`0xE645C63385285F13`) | `h,b->` | L-008 | runtime-confirmed (only with `stop_method = "hotwire"`) |
 | `VEHICLE::GET_VEHICLE_ENGINE_HEALTH` (`0xBC4DDF7E6F240053`) | `h->f32` | L-007, L-020, L-030 | runtime-confirmed; read-back deviation open (T-205) |
 | `VEHICLE::SET_VEHICLE_ENGINE_HEALTH` (`0x74B9AB107423A466`) | `h,f32->` (only `1.0`) | L-007, L-021 | runtime-confirmed |
 | through `prompt_helpers` (VISE 0.4.0): `PLAYER::_REGISTER_STANDALONE_INTERACTION`, `_GRANT_INTERACTION`, `_GET_HAS_INTERACTION_BEEN_COMPLETED`, `_UNREGISTER_STANDALONE_INTERACTION`, `IS_PLAYER_CONTROL_ON`, `VISE::_SET_INTERACTION_PROMPT_TEXT` | the library's | L-106, L-107 | **unvalidated** (hypothesis); never called directly |
@@ -114,7 +114,7 @@ Not used, and why:
 
 ## How to test
 
-Offline: `python -I tools/run_luau_tests.py vanta-fuel` runs two files, 13 model cases and 24
+Offline: `python -I tools/run_luau_tests.py vanta-fuel` runs two files, 13 model cases and 29
 whole-script cases, against a scripted world and a fake inventory on the event bus.
 
 In game: the step-by-step script with the expected `vise.log` lines is in
@@ -153,6 +153,12 @@ In game: the step-by-step script with the expected `vise.log` lines is in
   - These are check steps.
 - `GET_ENTITY_SPEED` is assumed to be in m/s (VISE's own scripts assume it); if not, the burn
   rates scale.
+- `vise.mods.restore_all` removes the prompts and releases every engine the mod holds off. A
+  car released this way is not stopped again until it is refuelled or repaired.
+- Requests to `vanta-inventory`:
+  - One request per action is in flight at a time; a second press waits.
+  - An answer that comes after the 3 s timeout is honoured by giving the item back.
+  - A refused or unanswered give-back shows a notice ("Could not return …").
 - Seat `-1` is assumed to be the driver. If the seat read fails, the player counts as the driver.
 - A passenger's car is not drained. Cars the player is not in are not tracked.
 

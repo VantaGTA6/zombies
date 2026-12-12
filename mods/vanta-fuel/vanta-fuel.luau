@@ -292,6 +292,7 @@ local current: string? = nil -- the car the player drives now
 local last_car: string? = nil -- the car the player drove last (for on-foot prompts)
 local counts: { [string]: number }? = nil -- player item counts from vanta_inventory:state
 local pending: { [string]: any } = {} -- request id -> { kind, veh, at }
+local expired: { [string]: any } = {} -- timed-out requests: a late "ok" take is given back
 local next_request = 0
 local inbox: { any } = {} -- event payloads handled on the next tick
 local deferred: { any } = {} -- { at, fn } run on a later tick
@@ -333,7 +334,7 @@ local function track(h: string): any
 		local n, oldest, oldest_seen = 0, nil, math.huge
 		for k, r in vehicles do
 			n += 1
-			if k ~= current and k ~= last_car and r.seen < oldest_seen then
+			if k ~= current and k ~= last_car and not r.stopped and not r.hotwired and r.seen < oldest_seen then
 				oldest, oldest_seen = k, r.seen
 			end
 		end
@@ -349,6 +350,8 @@ local function track(h: string): any
 		v.cuts = 0
 		v.stopped = false -- we are holding its engine off
 		v.hotwired = false
+		v.stop_logged = false
+		v.suspended = false -- restore_all released it: not stopped again until refuel/repair
 		vehicles[h] = v
 		log("new " .. describe(v))
 	end
@@ -367,7 +370,9 @@ local function request(op: string, item: string, kind: string, veh: string?): bo
 	if not ok or delivered == 0 then
 		pending[id] = nil
 		log(string.format("%s %s not delivered (%s)", op, item, if ok then "no vanta-inventory listening" else tostring(delivered)))
-		if kind ~= "refund" then
+		if kind == "refund" then
+			notify("Could not return the " .. item .. ": Vanta Inventory is not running.")
+		else
 			notify("Vanta Inventory is not running.")
 		end
 		return false
@@ -382,7 +387,7 @@ local function refund(item: string, why: string)
 end
 
 vise.events.on("vanta_inventory:result", function(res)
-	if type(res) == "table" and type(res.request) == "string" and pending[res.request] then
+	if type(res) == "table" and type(res.request) == "string" and (pending[res.request] or expired[res.request]) then
 		table.insert(inbox, { type = "result", res = res })
 	end
 end)
@@ -400,7 +405,8 @@ vise.events.on("vanta_inventory:state", function(st)
 end)
 
 vise.events.on("vanta_inventory:item_consumed", function(ev)
-	if type(ev) == "table" and (ev.item == CONFIG.jerry_item or ev.item == CONFIG.kit_item) then
+	if type(ev) == "table" and (ev.inventory == nil or ev.inventory == "player")
+		and (ev.item == CONFIG.jerry_item or ev.item == CONFIG.kit_item) then
 		table.insert(inbox, { type = "consumed", item = ev.item })
 	end
 end)
@@ -445,14 +451,18 @@ local function release_engine(h: string, v: any, why: string)
 		call("VEHICLE::SET_VEHICLE_ENGINE_ON", "h,b,b,b->", h, false, true, false)
 	end
 	v.stopped = false
+	v.stop_logged = false
 	log(string.format("RELEASE %s (%s) after %d engine-off calls", v.label, why, v.cuts))
 	v.cuts = 0
 end
 
-local function release_all(why: string)
+local function release_all(why: string, suspend: boolean?)
 	for h, v in vehicles do
 		if (v.stopped or v.hotwired) and exists(h) then
 			release_engine(h, v, why)
+			if suspend then
+				v.suspended = true -- not stopped again until refuelled or repaired
+			end
 		end
 	end
 end
@@ -475,6 +485,7 @@ end
 local function apply_repair(h: string, v: any)
 	local before = Model.condition(v)
 	Model.repair(v)
+	v.suspended = false
 	local ok, err = call("VEHICLE::SET_VEHICLE_ENGINE_HEALTH", "h,f32->", h, 1.0)
 	log(string.format("REPAIR %s wear -> 0, condition %.2f; engine health write 1.0 %s", v.label, before,
 		if ok then "returned" else "failed: " .. tostring(err)))
@@ -491,13 +502,18 @@ local function apply_repair(h: string, v: any)
 		if Model.can_run(v) then
 			release_engine(h, v, "repaired")
 		end
-		notify(string.format("Engine repaired: condition %.0f%%.", Model.condition(v) * 100))
+		if type(v.health) == "number" and v.health < 0.99 then
+			notify(string.format("Engine repaired, but the game reads %.0f%%.", v.health * 100))
+		else
+			notify(string.format("Engine repaired: condition %.0f%%.", Model.condition(v) * 100))
+		end
 	end)
 end
 
 local function apply_fuel(h: string, v: any, litres: number, source: string): number
 	local before = v.fuel
 	local added = Model.add_fuel(v, litres)
+	v.suspended = false
 	v.fuel_level = Model.fuel_level(Model.fuel_pct(v))
 	log(string.format("REFUEL %s %s +%.1f L: %.1f -> %.1f", v.label, source, added, before, v.fuel))
 	if Model.can_run(v) and exists(h) then
@@ -524,7 +540,9 @@ local function warn(v: any)
 	local c = Model.condition(v)
 	local cl = Model.condition_level(c)
 	if v.wear >= 1 then
-		cl = 3
+		cl = 3 -- our wear: the mod stops the engine
+	elseif cl == 3 then
+		cl = 2 -- the game's own damage: the mod stopped nothing
 	end
 	if cl > v.cond_level then
 		log(string.format("CONDITION %s level %d -> %d (%s)", v.label, v.cond_level, cl, describe(v)))
@@ -620,7 +638,20 @@ end
 
 -- Player actions -------------------------------------------------------------------------------
 
+-- True while a request of this kind waits for its answer (a second press is ignored).
+local function in_flight(kind: string): boolean
+	for _, req in pending do
+		if req.kind == kind then
+			return true
+		end
+	end
+	return false
+end
+
 local function press_jerry(h: string, v: any)
+	if in_flight("jerry") then
+		return
+	end
 	if v.fuel >= v.capacity - 0.5 then
 		notify("The tank is full.")
 		return
@@ -633,6 +664,9 @@ local function press_jerry(h: string, v: any)
 end
 
 local function press_kit(h: string, v: any)
+	if in_flight("kit") then
+		return
+	end
 	if Model.condition(v) >= CONFIG.repair_below and v.wear <= 0 then
 		notify("The engine needs no repair.")
 		return
@@ -723,7 +757,15 @@ local function handle_inbox(px: number?, py: number?, pz: number?)
 		if msg.type == "result" then
 			local req = pending[msg.res.request]
 			pending[msg.res.request] = nil
-			if req then
+			local late = expired[msg.res.request]
+			expired[msg.res.request] = nil
+			if req == nil and late ~= nil then
+				-- Answered after the timeout: the item was taken but nothing was applied.
+				log(string.format("late answer to %s %s: %s", late.op, late.item, tostring(msg.res.ok)))
+				if msg.res.ok == true and late.op == "take" then
+					refund(late.item, "the inventory answered after the timeout")
+				end
+			elseif req then
 				local ok = msg.res.ok == true
 				log(string.format("inventory answered %s %s: %s", req.op, req.item, if ok then "ok" else tostring(msg.res.code)))
 				if req.kind == "jerry" or req.kind == "kit" then
@@ -739,9 +781,13 @@ local function handle_inbox(px: number?, py: number?, pz: number?)
 						if added <= 0 then
 							refund(req.item, "the tank was full")
 						end
+					elseif v.wear <= 0 and Model.condition(v) >= CONFIG.repair_below then
+						refund(req.item, "nothing to repair")
 					else
 						apply_repair(h, v)
 					end
+				elseif req.kind == "refund" and not ok then
+					notify("Could not return the " .. req.item .. ": " .. tostring(msg.res.code) .. ".")
 				elseif req.kind == "test" then
 					notify(if ok then "Test item added: " .. req.item .. "." else "Test item refused: " .. tostring(msg.res.code))
 				end
@@ -764,10 +810,20 @@ local function handle_inbox(px: number?, py: number?, pz: number?)
 	for id, req in table.clone(pending) do
 		if clock - req.at > CONFIG.result_timeout then
 			pending[id] = nil
+			if req.op == "take" then
+				expired[id] = req
+			end
 			log(string.format("no answer to %s %s (%s)", req.op, req.item, id))
-			if req.kind ~= "refund" then
+			if req.kind == "refund" then
+				notify("Could not return the " .. req.item .. ": no answer from Vanta Inventory.")
+			else
 				notify("Vanta Inventory did not answer.")
 			end
+		end
+	end
+	for id, req in table.clone(expired) do
+		if clock - req.at > 60 then
+			expired[id] = nil
 		end
 	end
 end
@@ -853,14 +909,13 @@ local function scan(dt: number): (number?, number?, number?)
 			read_health(current, v)
 		end
 		warn(v)
-		if not Model.can_run(v) then
-			if not v.stopped then
+		if not Model.can_run(v) and not v.suspended then
+			if not v.stop_logged then
+				v.stop_logged = true
 				log(string.format("STOP %s needed (%s) running=%s", v.label, tostring(Model.stop_reason(v)), tostring(is_running)))
 			end
 			if is_running or CONFIG.stop_method == "hotwire" then
 				stop_engine(current, v)
-			else
-				v.stopped = true
 			end
 		end
 		return nil, nil, nil
@@ -878,7 +933,7 @@ local function hold_off(dt: number)
 		return
 	end
 	local v = vehicles[current]
-	if v == nil or Model.can_run(v) then
+	if v == nil or Model.can_run(v) or v.suspended then
 		return
 	end
 	cut_timer -= dt
@@ -946,7 +1001,7 @@ end
 local function restore_all()
 	restore_requested = false
 	drop_all_prompts()
-	release_all("restore_all")
+	release_all("restore_all", true)
 	log("restore_all: prompts removed, engines released")
 end
 
