@@ -108,7 +108,7 @@ end)
 
 t.test("loads fed and hydrated, logs ready, calls no native", function()
 	local mod = boot()
-	t.truthy(has_log("[vanta-survival] ready v" .. mod.VERSION .. " (hunger 0% fine, thirst 0% fine)"))
+	t.truthy(has_log("[vanta-survival] ready v" .. mod.VERSION .. " (hunger 0% fine, thirst 0% fine, bandage heals off)"))
 	play(5)
 	t.eq(#vise.native_calls, 0)
 end)
@@ -171,13 +171,13 @@ t.test("other inventories, unknown items and malformed payloads are ignored", fu
 	t.falsy(has_log("used "))
 end)
 
-t.test("a bandage only logs that its health effect is not applied", function()
+t.test("with bandage_heals off a bandage logs \"heal skipped\" and calls no native", function()
 	local bus = vise_mock.new_event_bus()
 	local _ = boot(nil, bus)
 	local other = peer(bus)
 	use(other, "bandage")
 	play(1)
-	t.truthy(has_log("used bandage: health not applied (no health native yet)"))
+	t.truthy(has_log("used bandage: heal skipped (switch off)"))
 	t.eq(#vise.native_calls, 0)
 	t.eq(vise.storage.get("vs:stats"), nil, "no save for a use that changed nothing")
 end)
@@ -271,6 +271,123 @@ t.test("an error in a tick is contained and logged once", function()
 	t.eq(count_log("error in tick:"), 1)
 	play(60)
 	t.truthy(mod.stats.thirst > 0, "keeps working")
+end)
+
+-- CONFIG.bandage_heals (Manager decision, T-502) ---------------------------------------------
+
+local PED = "\1" .. string.rep("\0", 15)
+local HEALTH_NATIVES = {
+	["PLAYER::PLAYER_PED_ID"] = true,
+	["ENTITY::GET_ENTITY_HEALTH"] = true,
+	["ENTITY::GET_ENTITY_MAX_HEALTH"] = true,
+	["ENTITY::SET_ENTITY_HEALTH"] = true,
+}
+
+-- Scripts the four natives on the current mock; `h` holds the game's side of it.
+local function script_health(h: any)
+	h.sets = {}
+	vise.natives["PLAYER::PLAYER_PED_ID"] = function(sig)
+		assert(sig == "->h")
+		return h.ped or PED
+	end
+	vise.natives["ENTITY::GET_ENTITY_HEALTH"] = function(sig, ped)
+		assert(sig == "h->i32" and ped == PED, "GET_ENTITY_HEALTH arguments")
+		if h.read_error then
+			error("vise.native.call failed: " .. h.read_error)
+		end
+		return h.cur
+	end
+	vise.natives["ENTITY::GET_ENTITY_MAX_HEALTH"] = function(sig, ped, p1)
+		assert(sig == "h,b->i32" and ped == PED and p1 == false, "GET_ENTITY_MAX_HEALTH arguments")
+		return h.max
+	end
+	vise.natives["ENTITY::SET_ENTITY_HEALTH"] = function(sig, ped, value, instigator, a, b)
+		assert(sig == "h,i32,h,b,b->" and ped == PED, "SET_ENTITY_HEALTH signature")
+		assert(instigator == string.rep("\0", 16) and a == false and b == false, "SET_ENTITY_HEALTH trailing arguments")
+		if h.set_error then
+			error("vise.native.call failed: " .. h.set_error)
+		end
+		table.insert(h.sets, value)
+		h.cur = value
+	end
+end
+
+local function heals_on()
+	local bus = vise_mock.new_event_bus()
+	local mod = boot(nil, bus, { { "bandage_heals = false,", "bandage_heals = true," } })
+	local other = peer(bus)
+	local h = { cur = 120, max = 200 }
+	script_health(h)
+	return mod, other, h
+end
+
+t.test("bandage_heals: reads health and max on the tick and sets current + 25% of max", function()
+	local _, other, h = heals_on()
+	t.truthy(has_log("bandage heals on)"))
+	use(other, "bandage")
+	t.truthy(has_log("used bandage: heal queued"))
+	t.eq(#vise.native_calls, 0, "nothing in the event handler")
+	play(0.5)
+	t.eq(h.sets, { 170 })
+	t.truthy(has_log("healed: health 120 -> 170 of 200"))
+	t.truthy(has_log("notice: Bandaged."))
+	for _, name in vise.native_calls do
+		t.truthy(HEALTH_NATIVES[name], "unexpected native " .. name)
+	end
+end)
+
+t.test("bandage_heals: capped at max, nothing set at full health, two bandages add up", function()
+	local _, other, h = heals_on()
+	h.cur = 190
+	use(other, "bandage")
+	play(0.5)
+	t.eq(h.sets, { 200 }, "capped at max")
+	use(other, "bandage")
+	play(0.5)
+	t.eq(h.sets, { 200 }, "no set at full health")
+	t.truthy(has_log("heal not needed: health 200 of 200"))
+	h.cur = 40
+	use(other, "bandage")
+	use(other, "bandage")
+	play(0.5)
+	t.eq(h.sets, { 200, 140 }, "two in one tick: 50% of max")
+end)
+
+t.test("bandage_heals: never sets on a dead player, a bad read or a missing ped", function()
+	local _, other, h = heals_on()
+	h.cur = 0
+	use(other, "bandage")
+	play(0.5)
+	t.truthy(has_log("heal not applied: player health is 0 (dead or dying)"))
+	h.cur, h.max = 100, 0
+	use(other, "bandage")
+	play(0.5)
+	t.truthy(has_log("heal not applied: max health read failed (0)"))
+	h.cur, h.max = 50.5, 200
+	use(other, "bandage")
+	play(0.5)
+	t.truthy(has_log("heal not applied: health read failed (50.5)"))
+	h.cur, h.read_error = 100, "unavailable"
+	use(other, "bandage")
+	play(0.5)
+	t.truthy(has_log("heal not applied: health read failed ("))
+	h.read_error, h.ped = nil, 42
+	use(other, "bandage")
+	play(0.5)
+	t.truthy(has_log("heal not applied: no player ped (42)"))
+	t.eq(h.sets, {}, "never set")
+	t.truthy(has_log("notice: The bandage did not help."))
+end)
+
+t.test("bandage_heals: a refused set is logged and nothing breaks", function()
+	local mod, other, h = heals_on()
+	h.set_error = "unavailable"
+	use(other, "bandage")
+	play(0.5)
+	t.truthy(has_log("heal not applied: health set failed ("))
+	use(other, "water_bottle")
+	t.truthy(mod.stats.thirst == 0)
+	t.eq(count_log("error in"), 0)
 end)
 
 return t.finish()

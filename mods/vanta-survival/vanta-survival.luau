@@ -7,28 +7,32 @@
 -- Keys: none. Display: notices in vise.log ("notice: ...") and a vanta_survival:state event for
 -- other mods; no page until the inventory's UI question (T-402) is settled.
 --
--- Natives: none. A bandage's health effect is not applied yet: healing by an amount needs a
--- health read and a health write (two natives, none tested in game; README, "Health").
+-- Natives: none unless CONFIG.bandage_heals is on (off by default, Manager decision for T-502).
+-- Then, on the tick that applies a bandage: PLAYER::PLAYER_PED_ID, ENTITY::GET_ENTITY_HEALTH,
+-- ENTITY::GET_ENTITY_MAX_HEALTH and ENTITY::SET_ENTITY_HEALTH, each in pcall (README, "Health").
 --
 -- Needs VISE 0.4.0: scripts\lib\vanta_core.luau and scripts\lib\vanta_core\*.luau (persistence).
 
 local VERSION = "0.1.0"
 local TAG = "[vanta-survival]"
 
--- Settings. Risky features: none (no natives).
+-- Settings. Risky features: bandage_heals (off).
 local CONFIG = {
 	hunger_per_minute = 100 / 60, -- percent per minute of play: fed to starving in an hour
 	thirst_per_minute = 100 / 40, -- hydrated to dehydrated in 40 minutes
 	max_step = 1.0, -- seconds: a longer gap between ticks (loading, alt-tab) counts as this much
 	save_interval = 30, -- seconds between saves while stats change
+	-- A bandage reads the player's health and max health and sets current + its share of max,
+	-- capped at max, all on one tick. Off until the runtime owner's probe gives a ledger row.
+	bandage_heals = false,
 }
 
 -- What using an item does (items are defined by the inventory owner; unknown ids are ignored).
--- hunger/thirst: percent points; health: recorded, not applied yet (README, "Health").
+-- hunger/thirst: percent points; health: a share (0..1] of max health, see bandage_heals.
 local EFFECTS = {
 	water_bottle = { thirst = -40 },
 	canned_food = { hunger = -35, thirst = 5 },
-	bandage = { health = 1 },
+	bandage = { health = 0.25 }, -- share of max health (only with CONFIG.bandage_heals)
 }
 
 -- Levels, from the lowest value that reaches them. Level 0 is "fine".
@@ -151,6 +155,7 @@ local function check_effects()
 		for key, v in effect do
 			assert(key == "hunger" or key == "thirst" or key == "health", TAG .. " bad effect key " .. tostring(key))
 			assert(type(v) == "number" and v == v, TAG .. " bad effect value for " .. id .. "." .. key)
+			assert(key ~= "health" or (v > 0 and v <= 1), TAG .. " health share must be in (0, 1]: " .. id)
 		end
 	end
 end
@@ -246,6 +251,51 @@ local function report(changes: { any }, reason: string)
 	save(reason)
 end
 
+-- Health (CONFIG.bandage_heals) -------------------------------------------------------------
+-- Static evidence only (T-502 native-evidence card; no ledger row yet):
+--   PLAYER::PLAYER_PED_ID          "->h"
+--   ENTITY::GET_ENTITY_HEALTH      "h->i32"      (0x158C3F087DC97878)
+--   ENTITY::GET_ENTITY_MAX_HEALTH  "h,b->i32"    (0x92E8F3C3EA28A89F; p1 false, unread)
+--   ENTITY::SET_ENTITY_HEALTH      "h,i32,h,b,b->" (0x742054EA53D89812; ped, health, instigator,
+--                                  false, false; an empty instigator as the upstream trainer does)
+-- Ped health is an integer of unknown scale, so the heal is a share of the max read now.
+
+local NO_INSTIGATOR = string.rep("\0", 16) -- an empty 16-byte handle (VISE takes any 16 bytes)
+local pending_heal = 0 -- share of max health queued by item events, applied on the tick
+
+local function is_int(v: any): boolean
+	return type(v) == "number" and v == v and v == math.floor(v) and math.abs(v) < 2 ^ 31
+end
+
+-- Returns why not, or nil and the health before, after, and the max. Natives: tick only.
+local function heal(share: number): (string?, number?, number?, number?)
+	local ok, ped = pcall(vise.native.call, "PLAYER::PLAYER_PED_ID", "->h")
+	if not ok or not vise.native.handle_valid(ped) then
+		return "no player ped (" .. tostring(ped) .. ")"
+	end
+	local ok_h, cur = pcall(vise.native.call, "ENTITY::GET_ENTITY_HEALTH", "h->i32", ped)
+	if not ok_h or not is_int(cur) then
+		return "health read failed (" .. tostring(cur) .. ")"
+	end
+	local ok_m, max = pcall(vise.native.call, "ENTITY::GET_ENTITY_MAX_HEALTH", "h,b->i32", ped, false)
+	if not ok_m or not is_int(max) or max <= 0 then
+		return "max health read failed (" .. tostring(max) .. ")"
+	end
+	if cur <= 0 then
+		return "player health is " .. cur .. " (dead or dying)"
+	end
+	if cur >= max then
+		return nil, cur, cur, max
+	end
+	local target = math.min(max, cur + math.max(1, math.floor(max * share)))
+	local ok_s, err = pcall(vise.native.call, "ENTITY::SET_ENTITY_HEALTH", "h,i32,h,b,b->", ped, target, NO_INSTIGATOR,
+		false, false)
+	if not ok_s then
+		return "health set failed (" .. tostring(err) .. ")"
+	end
+	return nil, cur, target, max
+end
+
 -- Using items -------------------------------------------------------------------------------
 
 local reported_errors: { [string]: boolean } = {}
@@ -280,7 +330,12 @@ local function on_consumed(payload: any)
 		end
 	end
 	if effect.health then
-		table.insert(parts, "health not applied (no health native yet)")
+		if CONFIG.bandage_heals then
+			pending_heal = math.min(1, pending_heal + effect.health)
+			table.insert(parts, "heal queued")
+		else
+			table.insert(parts, "heal skipped (switch off)")
+		end
 	end
 	log(string.format("used %s: %s", payload.item, table.concat(parts, ", ")))
 	if next(deltas) == nil then
@@ -322,8 +377,8 @@ vise.events.on("vanta_survival:query", function()
 	end
 end)
 
--- vise.mods.restore_all (MOD-CONTRACT): this script changes nothing in the game, so there is
--- nothing to put back; logged so a restore can be seen to reach it.
+-- vise.mods.restore_all (MOD-CONTRACT): nothing to put back (a bandage heal is a one-off write,
+-- not a state left changed); logged so a restore can be seen to reach it.
 vise.events.on("vise.mods.restore_all", function()
 	log("restore_all: nothing to restore (no game state changed)")
 end)
@@ -337,6 +392,21 @@ local function step(dt: number)
 		dirty = true
 	end
 	report(changes, "time")
+	if pending_heal > 0 then
+		local share = pending_heal
+		pending_heal = 0
+		local why, from, to, max = heal(share)
+		if why then
+			log("heal not applied: " .. why)
+			notify("The bandage did not help.")
+		elseif from == to then
+			log(string.format("heal not needed: health %d of %d", from :: number, max :: number))
+			notify("Already at full health.")
+		else
+			log(string.format("healed: health %d -> %d of %d", from :: number, to :: number, max :: number))
+			notify("Bandaged.")
+		end
+	end
 	save_timer -= seconds
 	if dirty and save_timer <= 0 then
 		save("interval")
@@ -365,8 +435,9 @@ vise.on_unload(function(reason: string)
 	log("unloaded (" .. tostring(reason) .. ")")
 end)
 
-log(string.format("ready v%s (hunger %s %s, thirst %s %s)", VERSION, pct(stats.hunger),
-	level_name("hunger", Model.level(stats, "hunger")), pct(stats.thirst), level_name("thirst", Model.level(stats, "thirst"))))
+log(string.format("ready v%s (hunger %s %s, thirst %s %s, bandage heals %s)", VERSION, pct(stats.hunger),
+	level_name("hunger", Model.level(stats, "hunger")), pct(stats.thirst), level_name("thirst", Model.level(stats, "thirst")),
+	if CONFIG.bandage_heals then "on" else "off"))
 
 -- For the offline tests (VISE ignores what a script returns).
 return {
