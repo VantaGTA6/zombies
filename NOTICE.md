@@ -60,6 +60,24 @@ for the higher-confidence tiers. The full license text is in `LICENSE-SCRIPTHOOK
 
 SHA-256 of the file: `E7A5073574DFEB85B26555964C3778434341F5243EE004AD0BDA0D35EC3911DB`
 
+## Model hashes used in tests and probes
+
+`mods/lib/vanta_hash.luau` is an original implementation of the public-domain MurmurHash3
+algorithm. Its tests (`tests/vanta_hash/`) and `probes/prop-probe.luau` use model names and hashes
+from these sources (data only, no code copied):
+
+- **ScriptHook VI NativeDB** ([modpapi/scripthook-vi](https://github.com/modpapi/scripthook-vi)),
+  `nativedb/db/1794606036/names/models.tsv`, licensed under
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): the object models
+  `prop_am_laptop_01a` = `0x5541C19936A3746B` and `prop_am_com_cash_clip_pocket_01a` =
+  `0xABBC0CD7075A8806` (build 1794606036, 1.0.2.1). **Changes made:** two rows quoted as
+  name/hash test values; nothing else from that file is used. The repository's code is GPL-3.0
+  and none of it is used here.
+- **VISE** (MIT, see above): the vehicle and ped hashes of `ViseHelpers.KNOWN_MODEL_HASHES` in the
+  VISE 0.4.0 bundle's `scripts/lib/vise_helpers.luau`. The hashing scheme (case-insensitive
+  MurmurHash3_x64_128, seed 0, h1) was checked against VISE's `model_hash64` in
+  `plugins/vise-menu/src/natives.hpp`.
+
 ## Scope
 
 This repository only **organizes and publishes** a catalog of names, hashes, RVAs and
