@@ -1,4 +1,4 @@
--- Vanta Inventory — v0.2.3
+-- Vanta Inventory — v0.3.0
 -- The inventory owner script (decision: one VISE script owns the inventories and saving; other
 -- mods talk to it through vise.events). First playable loop: search a loot container, take its
 -- items, see them on the inventory page, use one.
@@ -18,7 +18,7 @@
 -- prompt_helpers.luau, plus ui_kit*.luau (+ ui_kit_atlas.png) or menu_bridge.luau for the page,
 -- in scripts\lib.
 
-local VERSION = "0.2.3"
+local VERSION = "0.3.0"
 local TAG = "[vanta-inventory]"
 
 -- Settings. Risky features: none (the mod only adds prompts and a page).
@@ -79,6 +79,19 @@ local LOOT_TABLES = {
 			{ item = "jerry_can", weight = 1, min = 1, max = 1 },
 			{ item = "repair_kit", weight = 1, min = 1, max = 1 },
 			{ item = "cash", weight = 2, min = 2, max = 10 },
+		},
+	},
+	-- Supply drops (T-601, vanta-drops through vanta_inventory:add_container).
+	supply = {
+		rolls = 3,
+		entries = {
+			{ item = "repair_kit", weight = 2, min = 1, max = 1 },
+			{ item = "jerry_can", weight = 2, min = 1, max = 1 },
+			{ item = "bandage", weight = 3, min = 2, max = 3 },
+			{ item = "canned_food", weight = 3, min = 2, max = 2 },
+			{ item = "water_bottle", weight = 3, min = 2, max = 2 },
+			{ item = "duct_tape", weight = 2, min = 1, max = 2 },
+			{ item = "cash", weight = 3, min = 10, max = 40 },
 		},
 	},
 }
@@ -242,7 +255,9 @@ end)
 local store = core.persistence.vise_store(vise.storage)
 local player = core.inventory.new(reg, { id = "player", slots = CONFIG.slots, max_weight = CONFIG.max_weight, bus = bus })
 
--- Containers: { id, x, y, z, loot, seed, rolled, fixed, inv }
+-- Containers: { id, x, y, z, loot, seed, rolled, fixed, inv, drop?, emptied_sent? }. A drop is made
+-- by another mod (vanta_inventory:add_container), which owns its lifetime: it is not in the saved
+-- list and "Remove Test Containers" leaves it alone.
 local containers: { any } = {}
 local prompts: { [string]: number } = {} -- container id -> prompt id
 local prompt_errors: { [string]: string } = {}
@@ -292,7 +307,7 @@ local function write(key: string): boolean
 	elseif key == "containers" then
 		local list = {}
 		for _, c in containers do
-			if not c.fixed then
+			if not c.fixed and not c.drop then
 				table.insert(list, { id = c.id, x = c.x, y = c.y, z = c.z, loot = c.loot })
 			end
 		end
@@ -392,7 +407,7 @@ do
 	if called and type(list) == "table" then
 		for i, rec in ipairs(list) do
 			if type(rec) == "table" and type(rec.id) == "string" and #rec.id > 0 and #rec.id <= 32
-				and string.match(rec.id, "^[a-z0-9_]+$") and finite(rec.x) and finite(rec.y) and finite(rec.z)
+				and string.match(rec.id, "^[a-z0-9_]+$") and string.sub(rec.id, 1, 5) ~= "drop_" and finite(rec.x) and finite(rec.y) and finite(rec.z)
 				and type(rec.loot) == "string" and LOOT_TABLES[rec.loot] and not seen[rec.id]
 				and #placed < CONFIG.max_containers then
 				seen[rec.id] = true
@@ -459,6 +474,15 @@ local function prompt_text(c: any): string
 	return "SEARCH"
 end
 
+-- Tells the mod that owns a drop, once, that it has nothing left.
+local function announce_emptied(c: any)
+	if c.drop and c.rolled and not c.emptied_sent and c.inv:is_empty() then
+		c.emptied_sent = true
+		log("drop " .. c.id .. " is empty")
+		emit("vanta_inventory:container_emptied", { id = c.id })
+	end
+end
+
 local function refresh_prompt(c: any)
 	local pid = prompts[c.id]
 	if Prompt and pid then
@@ -495,6 +519,7 @@ local function open_container(c: any)
 	save_player()
 	refresh_prompt(c)
 	broadcast_state("loot")
+	announce_emptied(c)
 end
 
 -- Uses one unit of a consumable. Effects belong to other mods: they listen for
@@ -550,8 +575,8 @@ local function place_container()
 		end
 	end
 	if placed >= CONFIG.max_containers then
-		notify("Too many test containers. Remove them from the inventory page.")
-		log("place refused: " .. placed .. " containers already")
+		notify("Too many containers (test containers and drops).")
+		log("place refused: " .. placed .. " containers already (test containers and drops)")
 		return
 	end
 	local id = "p" .. (n + 1)
@@ -572,7 +597,7 @@ end
 local function remove_placed_containers(): number
 	local kept, gone = {}, {}
 	for _, c in containers do
-		if c.fixed then
+		if c.fixed or c.drop then
 			table.insert(kept, c)
 		else
 			forget_prompt(c)
@@ -608,6 +633,9 @@ end
 --   vanta_inventory:give  { item, count, request? }
 --   vanta_inventory:take  { item, count, request? }
 --   vanta_inventory:use   { item, request? }
+--   vanta_inventory:add_container    { id, x, y, z, loot, request? }  (id "drop_…", ≤ 32 chars)
+--   vanta_inventory:remove_container { id, request? }
+-- Sent: vanta_inventory:container_emptied { id } once, when a drop has nothing left.
 
 local function reply(op: string, req: any, ok: boolean, code: string?)
 	emit("vanta_inventory:result", {
@@ -652,6 +680,115 @@ vise.events.on("vanta_inventory:use", function(req)
 	reply("use", req, ok, code)
 end)
 
+-- Drops (T-601): containers another mod adds and removes. Not saved in the container list (the
+-- owning mod re-adds its live drops after a reload, with the same id); their contents are saved
+-- as "crate:<id>" like any container, so a re-added drop keeps what is left and never re-rolls.
+-- Counted with placed containers against CONFIG.max_containers. A removed drop's prompt goes on
+-- the next tick (prompts are natives; handlers may run off the tick). A crate record whose delete
+-- failed is retried from the tick, and its id is refused (busy) until the delete lands, so a
+-- stale record can't come back into a new drop.
+local pending_prompt_removals: { number } = {}
+local pending_deletes: { [string]: boolean } = {}
+
+-- Deletes a drop's crate record and reads it back: vise.storage.remove answers false both for a
+-- missing key and for a refused delete (a frozen store), and vise_store counts both as done.
+local function delete_crate(id: string): (boolean, string?)
+	local ok, code = store:delete("crate:" .. id)
+	if not ok then
+		return false, code
+	end
+	local value, read_code = store:read("crate:" .. id) -- nil, nil: gone
+	if value ~= nil or read_code ~= nil then
+		return false, if value ~= nil then "still_there" else tostring(read_code)
+	end
+	return true, nil
+end
+
+local function retry_deletes()
+	for id in table.clone(pending_deletes) do
+		local ok = delete_crate(id)
+		if ok then
+			pending_deletes[id] = nil
+			log("crate:" .. id .. " deleted on retry")
+		end
+	end
+end
+
+local function container_reply(op: string, req: any, ok: boolean, code: string?)
+	emit("vanta_inventory:result", {
+		op = op, ok = ok, code = code,
+		id = type(req) == "table" and type(req.id) == "string" and req.id or nil,
+		request = type(req) == "table" and (type(req.request) == "string" or type(req.request) == "number") and req.request or nil,
+	})
+end
+
+vise.events.on("vanta_inventory:add_container", function(req)
+	local op = "add_container"
+	if type(req) ~= "table" or type(req.id) ~= "string" or #req.id > 32 or not string.match(req.id, "^drop_[a-z0-9_]+$")
+		or not finite(req.x) or not finite(req.y) or not finite(req.z) or type(req.loot) ~= "string" then
+		container_reply(op, req, false, "bad_request")
+		return
+	end
+	if LOOT_TABLES[req.loot] == nil then
+		container_reply(op, req, false, "unknown_loot")
+		return
+	end
+	if find_container(req.id) then
+		container_reply(op, req, false, "duplicate_id")
+		return
+	end
+	if pending_deletes[req.id] then
+		container_reply(op, req, false, "busy")
+		return
+	end
+	local count = 0
+	for _, c in containers do
+		if not c.fixed then
+			count += 1
+		end
+	end
+	if count >= CONFIG.max_containers then
+		container_reply(op, req, false, "too_many")
+		return
+	end
+	local c = new_container(req.id, req.x, req.y, req.z, req.loot, false)
+	c.drop = true
+	load_container_contents(c)
+	log(string.format("drop %s added at %.2f %.2f %.2f (loot %s%s)", c.id, c.x, c.y, c.z, c.loot,
+		if c.rolled then ", already searched" else ""))
+	scan_timer = 0
+	container_reply(op, req, true, nil)
+	announce_emptied(c)
+end)
+
+vise.events.on("vanta_inventory:remove_container", function(req)
+	local op = "remove_container"
+	if type(req) ~= "table" or type(req.id) ~= "string" then
+		container_reply(op, req, false, "bad_request")
+		return
+	end
+	local c = find_container(req.id)
+	if c == nil or not c.drop then
+		container_reply(op, req, false, "not_found")
+		return
+	end
+	local pid = prompts[c.id]
+	if pid then
+		table.insert(pending_prompt_removals, pid)
+	end
+	prompts[c.id] = nil
+	prompt_errors[c.id] = nil
+	dirty["crate:" .. c.id] = nil
+	table.remove(containers, table.find(containers, c) :: number)
+	local ok, code = delete_crate(c.id)
+	if not ok then
+		pending_deletes[c.id] = true
+		log(string.format("could not delete crate:%s: %s; retrying from the tick", c.id, tostring(code)))
+	end
+	log("drop " .. c.id .. " removed")
+	container_reply(op, req, true, nil)
+end)
+
 -- Inventory page (ui_kit) -------------------------------------------------------------------
 
 local function build_rows(): { any }
@@ -683,7 +820,7 @@ local function build_rows(): { any }
 	end
 	local placed = 0
 	for _, c in containers do
-		if not c.fixed then
+		if not c.fixed and not c.drop then
 			placed += 1
 		end
 	end
@@ -858,6 +995,18 @@ end
 local ui_waited = 0
 
 local function step(dt: number)
+	if #pending_prompt_removals > 0 then
+		local ids = pending_prompt_removals
+		pending_prompt_removals = {}
+		for _, pid in ids do
+			if Prompt then
+				pcall(Prompt.remove, pid)
+			end
+		end
+	end
+	if next(pending_deletes) then
+		retry_deletes()
+	end
 	if restore_requested then
 		restore_all()
 	end
