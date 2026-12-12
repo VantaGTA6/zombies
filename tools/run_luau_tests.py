@@ -48,7 +48,8 @@ MAX_SOURCE_BYTES = 256 * 1024  # VISE 0.4.0 default max_source_bytes (luau_confi
 CORE_PREFIX = "vanta_core"
 NATIVE_PATTERN = re.compile(r"\bvise\s*\.\s*native\b|\bnative\s*\.\s*call\b|\bWAIT\s*\(")
 RESULT_PATTERN = re.compile(r"^VANTA_TEST_RESULT passed=(\d+) failed=(\d+)\s*$", re.M)
-REQUIRE_NOISE = "require path must start with a valid prefix"
+# luau-analyze cannot resolve VISE-style names ("vanta_core/items"); these lines are expected.
+REQUIRE_NOISE = ("require path must start with a valid prefix", "Unknown require: unsupported path")
 TIMEOUT_S = 60
 
 
@@ -197,7 +198,8 @@ def analyze(analyze_exe, modules):
     proc = subprocess.run([str(analyze_exe), "--formatter=plain"] + files, capture_output=True, text=True,
                           encoding="utf-8", errors="replace", timeout=TIMEOUT_S, cwd=str(ROOT))
     lines = [l for l in ((proc.stdout or "") + (proc.stderr or "")).splitlines() if l.strip()]
-    kept = [l.replace(str(ROOT) + os.sep, "").replace("\\", "/") for l in lines if REQUIRE_NOISE not in l]
+    root = str(ROOT).replace("\\", "/") + "/"
+    kept = [l.replace("\\", "/").replace(root, "") for l in lines if not any(n in l for n in REQUIRE_NOISE)]
     return not kept, kept
 
 
