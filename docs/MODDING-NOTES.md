@@ -146,6 +146,7 @@ Check this table before binding anything, and update it when a binding changes.
 | 5, Shift+5 (top row) | `vanta-dealer.luau` (T-602) | place/remove test dealer; TEST cash |
 | NUMPAD1, NUMPAD2 | `vanta-crafting.luau` (T-503) | place/remove test workbench; second action |
 | NUMPAD3 | `vanta-drops.luau` (T-601) | TEST: start a drop (NumLock on) |
+| F6; pad: hold RB + D-pad up | `vanta-inventory` overlay menu (T-403) | open/close the inventory menu |
 | F7, F8 | nobody — **do not use** | they reach the game (F8 moves the clock) |
 
 ## 6. Debugging
