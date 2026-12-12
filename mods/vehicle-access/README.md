@@ -65,8 +65,26 @@ The procedure task T-104 re-runs after a VISE upgrade. Results go to the ledger 
    repeat`. Bump the file (or reload the game) to test again.
 7. Copy `vise.log` right away; it is overwritten at the next launch.
 
-Last confirmed: 2026-12-11 on v0.14.5 (same code path as v0.14.9), VISE 0.3.2. Not yet re-run on
-v0.14.9 itself.
+Last confirmed: 2026-12-12 on v0.14.9, **VISE 0.4.0** (ledger L-019: `distance=1.60m`, door
+opened, owner-observed). Earlier: 2026-12-11 on v0.14.5, VISE 0.3.2.
+
+## Status on VISE 0.4.0 (T-104, 2026-12-12)
+
+Every key was exercised once by the owner on VISE 0.4.0, with no crash. Ledger rows L-017 to L-024
+and L-108 to L-111 have the log excerpts.
+
+| Key | Result on 0.4.0 |
+|---|---|
+| 2 | works: nearby enumeration survives VISE 0.4.0's aligned `buf` copy (L-018) |
+| 4 | works: unlock of the car being entered (L-019) |
+| 9 | damage applied and a tyre burst, but the read-back was engine **0.50** / body **0.88** for a write of 0.9 / 0.85 (L-020, open) |
+| 6 | works: back to 1.00 / 1.00, tyres fixed (L-021) |
+| 8 | works: removes the **nearest** eligible occupied NPC vehicle by distance, which is not always the one in front of the player (L-022) |
+| 7 | works: automatic removal, 7 confirmed deletions in one window; spawning continues (L-023, L-011) |
+| console | syncs on 0.4.0; the page was not opened on screen in this run (L-109) |
+
+Observed side effect, cause not investigated: NPCs lying in the street after some removals (L-024).
+Script ticks fell as low as 5.2 Hz during the first minute of the session (L-108).
 
 ## Traffic modes (v0.14.9)
 
@@ -138,8 +156,8 @@ The bundled `scripts\reminder.luau` example logs a line per second and drowns ev
 lives in `scripts\.disabled\` here.
 
 Runtime results for every native this mod uses are in
-[`research/RUNTIME-LEDGER.md`](../../research/RUNTIME-LEDGER.md) (rows L-001 to L-014). All of them
-were recorded on VISE 0.3.2 and must be re-confirmed after an upgrade.
+[`research/RUNTIME-LEDGER.md`](../../research/RUNTIME-LEDGER.md). Rows L-001 to L-014 were recorded
+on VISE 0.3.2; L-017 to L-024 re-confirm the ones this mod depends on, on VISE 0.4.0.
 
 ## Known unknowns
 
@@ -148,3 +166,5 @@ were recorded on VISE 0.3.2 and must be re-confirmed after an upgrade.
   is unverified.
 - Whether road-population disable works globally and can be restored across script contexts.
 - Proximity-only unlock, repeat unlock, and wider traffic-filter regression tests remain pending.
+- Why key 9 reads back 0.50 / 0.88 after writing 0.9 / 0.85 on VISE 0.4.0 (L-020).
+- Why NPCs were seen lying in the street after removals (L-024).
