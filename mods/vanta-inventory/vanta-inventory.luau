@@ -1,0 +1,862 @@
+-- Vanta Inventory — v0.1.0
+-- The inventory owner script (decision: one VISE script owns the inventories and saving; other
+-- mods talk to it through vise.events). First playable loop: search a loot container, take its
+-- items, see them on the inventory page, use one.
+--
+-- Keys: none of its own by default (MOD-CONTRACT rule 6: no F-keys). The page opens from ui_kit's
+-- shared Mods page (F10 / LB+RB); a row there places a test container where the player stands.
+-- A container shows the game's interaction prompt within CONFIG.prompt_range.
+--
+-- Natives (see README "Natives used"): PLAYER::PLAYER_PED_ID and ENTITY::GET_ENTITY_COORDS,
+-- called directly, inside vise.on_tick, each in pcall. Prompts only through VISE's
+-- prompt_helpers, drawing only through VISE's ui_kit. Ownership logic is vanta_core (D-003).
+--
+-- Needs VISE 0.4.0: scripts\lib\vanta_core.luau, scripts\lib\vanta_core\*.luau, and VISE's own
+-- ui_kit*.luau (+ ui_kit_atlas.png) and prompt_helpers.luau in scripts\lib.
+
+local VERSION = "0.1.0"
+local TAG = "[vanta-inventory]"
+
+-- Settings. Risky features: none (the mod only adds prompts and a page).
+local CONFIG = {
+	slots = 12,
+	max_weight = 25, -- same unit as the item weights below
+	-- Optional direct keys (nil = none; F10 -> Mods -> Vanta Inventory always works). Set one
+	-- only to a key the Manager approves in the key map (docs/MODDING-NOTES.md §5b): keys
+	-- reach the game too, and F-keys are claimed there (F5/F6 belong to vise_trainer).
+	inventory_key = nil, -- a vise.input key name: open or close the page
+	place_key = nil, -- a vise.input key name: place a test container
+	prompt_range = 2.5, -- metres: the prompt appears
+	prompt_release = 4.0, -- metres: the prompt goes away (keeps it from flickering at the edge)
+	scan_interval = 0.25, -- seconds between player-position reads
+	max_containers = 32,
+	world_seed = 1, -- changes every container's roll
+	place_loot = "roadside", -- loot table of placed test containers
+	retry_interval = 1.0, -- seconds between retries of a refused save
+	max_item_rows = 10, -- the page stays well under ui_kit's 360-sprite budget
+}
+
+-- Item content for this loop. Weights: one unit for all items.
+local ITEMS = {
+	{ id = "water_bottle", name = "Water Bottle", weight = 0.5, max_stack = 5, tags = { "drink", "consumable" } },
+	{ id = "canned_food", name = "Canned Food", weight = 0.4, max_stack = 5, tags = { "food", "consumable" } },
+	{ id = "bandage", name = "Bandage", weight = 0.1, max_stack = 10, tags = { "medical", "consumable" } },
+	{ id = "scrap", name = "Scrap Metal", weight = 1, max_stack = 20, tags = { "material" } },
+}
+
+-- Loot tables: `rolls` picks, each an entry chosen by weight, with min..max units.
+local LOOT_TABLES = {
+	roadside = {
+		rolls = 2,
+		entries = {
+			{ item = "water_bottle", weight = 4, min = 1, max = 2 },
+			{ item = "canned_food", weight = 3, min = 1, max = 2 },
+			{ item = "bandage", weight = 2, min = 1, max = 3 },
+			{ item = "scrap", weight = 3, min = 1, max = 4 },
+		},
+	},
+}
+
+-- Containers that always exist: { id = "start_1", x = .., y = .., z = .., loot = "roadside" }.
+-- Empty on purpose: no position near the player's start is recorded yet. Place one from the
+-- page ("Place Test Container Here"); the log line gives its coordinates, which can be copied here.
+local FIXED_CONTAINERS = {}
+
+local STORAGE_CONTAINERS = "vi:containers"
+local CRATE_SLOTS = 8
+
+local core = require("vanta_core")
+local ui_ok, UI = pcall(require, "ui_kit")
+local prompt_ok, Prompt = pcall(require, "prompt_helpers")
+
+local function log(message: string)
+	vise.log(TAG .. " " .. message)
+end
+
+if not ui_ok then
+	log("ui_kit not available, no inventory page: " .. tostring(UI))
+	UI = nil
+end
+if not prompt_ok then
+	log("prompt_helpers not available, no container prompts: " .. tostring(Prompt))
+	Prompt = nil
+end
+
+-- Content -----------------------------------------------------------------------------------
+
+local reg = core.items.new()
+do
+	local ok, code, detail = reg:define_many(ITEMS)
+	assert(ok, TAG .. " bad ITEMS: " .. tostring(code) .. " " .. tostring(detail))
+end
+
+local function check_loot_tables()
+	for name, loot in LOOT_TABLES do
+		assert(type(loot.rolls) == "number" and loot.rolls >= 1 and loot.rolls == math.floor(loot.rolls),
+			TAG .. " loot " .. name .. ": rolls must be a positive integer")
+		assert(type(loot.entries) == "table" and #loot.entries > 0, TAG .. " loot " .. name .. ": no entries")
+		for i, e in loot.entries do
+			local where = TAG .. " loot " .. name .. " entry " .. i
+			assert(reg:has(e.item), where .. ": unknown item " .. tostring(e.item))
+			assert(type(e.weight) == "number" and e.weight > 0, where .. ": weight must be > 0")
+			assert(type(e.min) == "number" and type(e.max) == "number" and e.min >= 1 and e.max >= e.min
+				and e.min == math.floor(e.min) and e.max == math.floor(e.max), where .. ": need integers 1 <= min <= max")
+		end
+	end
+	assert(LOOT_TABLES[CONFIG.place_loot], TAG .. " CONFIG.place_loot names no loot table")
+end
+check_loot_tables()
+
+-- Seeded rolls: the same container always rolls the same loot (Park-Miller generator; all
+-- products stay below 2^53, so the numbers are exact in Luau doubles).
+local MODULUS = 2147483647
+
+local function hash_text(text: string): number
+	local h = 7
+	for i = 1, #text do
+		h = (h * 31 + string.byte(text, i)) % MODULUS
+	end
+	return h
+end
+
+local function make_rng(seed: number): () -> number
+	local state = seed % (MODULUS - 1) + 1
+	return function(): number
+		state = (state * 48271) % MODULUS
+		return (state - 1) / (MODULUS - 1)
+	end
+end
+
+local function container_seed(id: string): number
+	return (hash_text(id) + CONFIG.world_seed * 7919) % MODULUS
+end
+
+-- Returns { { item, count } } merged by item and sorted by item id.
+local function roll_loot(loot: any, seed: number): { { item: string, count: number } }
+	local rng = make_rng(seed)
+	local total = 0
+	for _, e in loot.entries do
+		total += e.weight
+	end
+	local counts: { [string]: number } = {}
+	for _ = 1, loot.rolls do
+		local pick = rng() * total
+		local chosen = loot.entries[#loot.entries]
+		for _, e in loot.entries do
+			if pick < e.weight then
+				chosen = e
+				break
+			end
+			pick -= e.weight
+		end
+		local n = chosen.min + math.floor(rng() * (chosen.max - chosen.min + 1))
+		counts[chosen.item] = (counts[chosen.item] or 0) + n
+	end
+	local out = {}
+	for item, count in counts do
+		table.insert(out, { item = item, count = count })
+	end
+	table.sort(out, function(a, b)
+		return a.item < b.item
+	end)
+	return out
+end
+
+-- "2 Water Bottle, 1 Bandage" from { [item] = count }, sorted by item id.
+local function describe(totals: { [string]: number }): string
+	local ids = {}
+	for id in totals do
+		table.insert(ids, id)
+	end
+	table.sort(ids)
+	local parts = {}
+	for _, id in ids do
+		local def = reg:get(id)
+		table.insert(parts, string.format("%d %s", totals[id], def and def.name or id))
+	end
+	return table.concat(parts, ", ")
+end
+
+local function fmt(n: number): string
+	return string.format("%.1f", n)
+end
+
+-- State -------------------------------------------------------------------------------------
+
+local pending_notices: { string } = {}
+
+-- Notices are queued and shown from the tick: event handlers may run where the game UI is not
+-- reachable, and the tick is where ui_kit runs.
+local function notify(text: string)
+	table.insert(pending_notices, text)
+end
+
+local bus = core.events.new({ on_error = function(message, name)
+	log("handler error on " .. name .. ": " .. message)
+end })
+
+-- Every vanta_core event goes out to other mods as "vanta_core:<name>".
+bus:on_any(function(payload, name)
+	local ok, err = pcall(vise.events.emit, "vanta_core:" .. name, payload)
+	if not ok then
+		log("could not forward " .. name .. ": " .. tostring(err))
+	end
+end)
+
+local store = core.persistence.vise_store(vise.storage)
+local player = core.inventory.new(reg, { id = "player", slots = CONFIG.slots, max_weight = CONFIG.max_weight, bus = bus })
+
+-- Containers: { id, x, y, z, loot, seed, rolled, fixed, inv }
+local containers: { any } = {}
+local prompts: { [string]: number } = {} -- container id -> prompt id
+local prompt_errors: { [string]: string } = {}
+
+local function finite(v: any): boolean
+	return type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge
+end
+
+local function find_container(id: string): any
+	for _, c in containers do
+		if c.id == id then
+			return c
+		end
+	end
+	return nil
+end
+
+-- Saving -----------------------------------------------------------------------------------
+-- Saved keys: "crate:<id>" (a container's contents; its existence means "already searched"),
+-- "containers" (the placed containers' positions) and "player". A change marks keys dirty and
+-- flushes at once; a refused write stays dirty and is retried from the tick. Writes go in that
+-- order and stop at the first failure, so a crash or a refusal between two writes can lose loot
+-- but never duplicate it: the container is recorded as searched before the player's record
+-- gains its items.
+local dirty: { [string]: boolean } = {}
+local save_errors: { [string]: string } = {} -- last failure per key: logged once, again after a success
+
+local function report_save(key: string, ok: boolean, code: string?, detail: string?)
+	if ok then
+		if save_errors[key] then
+			log("save of " .. key .. " works again")
+		end
+		save_errors[key] = nil
+		return
+	end
+	if save_errors[key] ~= tostring(code) then
+		save_errors[key] = tostring(code)
+		log(string.format("save of %s failed: %s %s", key, tostring(code), tostring(detail or "")))
+		notify("Could not save; retrying.")
+	end
+end
+
+local function write(key: string): boolean
+	local ok, code, detail
+	if key == "player" then
+		ok, code, detail = core.persistence.save_inventory(store, "player", player)
+	elseif key == "containers" then
+		local list = {}
+		for _, c in containers do
+			if not c.fixed then
+				table.insert(list, { id = c.id, x = c.x, y = c.y, z = c.z, loot = c.loot })
+			end
+		end
+		local called, result = pcall(vise.storage.set, STORAGE_CONTAINERS, list)
+		ok = called and result == true
+		code = if not called then "storage_error" elseif not ok then "storage_rejected" else nil
+		detail = if not called then tostring(result) else nil
+	else
+		local c = find_container(string.sub(key, 7))
+		if c == nil then
+			return true -- removed meanwhile
+		end
+		ok, code, detail = core.persistence.save_inventory(store, key, c.inv)
+	end
+	report_save(key, ok, code, detail)
+	return ok
+end
+
+local function flush()
+	local order = {}
+	for key in dirty do
+		if string.sub(key, 1, 6) == "crate:" then
+			table.insert(order, key)
+		end
+	end
+	table.sort(order)
+	for _, key in { "containers", "player" } do
+		if dirty[key] then
+			table.insert(order, key)
+		end
+	end
+	for _, key in order do
+		if not write(key) then
+			return -- keep the order: nothing after a failed write
+		end
+		dirty[key] = nil
+	end
+end
+
+local function save(key: string)
+	dirty[key] = true
+	flush()
+end
+
+local function save_player()
+	save("player")
+end
+
+local function save_containers()
+	save("containers")
+end
+
+local function save_container(c: any)
+	save("crate:" .. c.id)
+end
+
+do
+	local ok, result, detail = core.persistence.load_inventory(store, "player", player, { drop_unknown = true })
+	if ok then
+		for _, d in result.dropped do
+			log(string.format("dropped unknown item %s x%d from slot %d", d.item, d.count, d.slot))
+		end
+	elseif result ~= "not_found" then
+		log("player inventory not loaded (" .. tostring(result) .. "): " .. tostring(detail) .. "; starting empty")
+	end
+end
+
+local function new_container(id: string, x: number, y: number, z: number, loot: string, fixed: boolean)
+	local c = {
+		id = id, x = x, y = y, z = z, loot = loot, fixed = fixed, rolled = false,
+		seed = container_seed(id),
+		inv = core.inventory.new(reg, { id = "crate:" .. id, slots = CRATE_SLOTS, bus = bus }),
+	}
+	table.insert(containers, c)
+	return c
+end
+
+-- A container with a contents record was searched; an unreadable record counts as searched
+-- and empty, so bad data never re-rolls loot.
+local function load_container_contents(c: any)
+	local ok, code, detail = core.persistence.load_inventory(store, "crate:" .. c.id, c.inv, { drop_unknown = true })
+	if ok then
+		c.rolled = true
+	elseif code ~= "not_found" then
+		c.rolled = true
+		log(string.format("container %s contents not loaded (%s): %s; treating it as searched and empty", c.id, tostring(code), tostring(detail)))
+	end
+end
+
+do
+	local placed: { any } = {}
+	local seen: { [string]: boolean } = {}
+	for _, f in FIXED_CONTAINERS do
+		seen[f.id] = true
+	end
+	local called, list = pcall(vise.storage.get, STORAGE_CONTAINERS)
+	if called and type(list) == "table" then
+		for i, rec in ipairs(list) do
+			if type(rec) == "table" and type(rec.id) == "string" and #rec.id > 0 and #rec.id <= 32
+				and string.match(rec.id, "^[a-z0-9_]+$") and finite(rec.x) and finite(rec.y) and finite(rec.z)
+				and type(rec.loot) == "string" and LOOT_TABLES[rec.loot] and not seen[rec.id]
+				and #placed < CONFIG.max_containers then
+				seen[rec.id] = true
+				table.insert(placed, rec)
+			else
+				log("ignored saved container record " .. i .. " (malformed, duplicate, unknown loot table or over the cap)")
+			end
+		end
+	elseif called and list ~= nil then
+		log("ignored saved container list (not an array)")
+	end
+	for _, f in FIXED_CONTAINERS do
+		new_container(f.id, f.x, f.y, f.z, f.loot, true)
+	end
+	for _, rec in placed do
+		new_container(rec.id, rec.x, rec.y, rec.z, rec.loot, false)
+	end
+	for _, c in containers do
+		load_container_contents(c)
+	end
+end
+
+-- Moves everything that fits; returns { [item] = count moved }.
+local function take_all(from: any, to: any): { [string]: number }
+	local moved: { [string]: number } = {}
+	local totals = from:totals()
+	local ids = {}
+	for id in totals do
+		table.insert(ids, id)
+	end
+	table.sort(ids)
+	for _, id in ids do
+		local n = math.min(totals[id], to:max_addable(id))
+		if n > 0 and from:transfer(to, id, n) then
+			moved[id] = n
+		end
+	end
+	return moved
+end
+
+local function emit(name: string, payload: any)
+	local ok, err = pcall(vise.events.emit, name, payload)
+	if not ok then
+		log("could not emit " .. name .. ": " .. tostring(err))
+	end
+end
+
+local function broadcast_state(reason: string)
+	emit("vanta_inventory:state", {
+		inventory = "player",
+		reason = reason,
+		items = player:totals(),
+		weight = player:weight(),
+		max_weight = CONFIG.max_weight,
+		slots = CONFIG.slots,
+		free_slots = player:free_slots(),
+	})
+end
+
+local function prompt_text(c: any): string
+	if c.rolled and c.inv:is_empty() then
+		return "EMPTY"
+	end
+	return "SEARCH"
+end
+
+local function refresh_prompt(c: any)
+	local pid = prompts[c.id]
+	if Prompt and pid then
+		Prompt.set_text(pid, prompt_text(c))
+	end
+end
+
+local function open_container(c: any)
+	if not c.rolled then
+		for _, drop in roll_loot(LOOT_TABLES[c.loot], c.seed) do
+			local ok, code = c.inv:add(drop.item, drop.count)
+			if not ok then
+				log(string.format("container %s could not hold %d %s: %s", c.id, drop.count, drop.item, tostring(code)))
+			end
+		end
+		c.rolled = true
+		log(string.format("container %s rolled %s: %s", c.id, c.loot, describe(c.inv:totals())))
+	end
+	if c.inv:is_empty() then
+		log("container " .. c.id .. " searched: empty")
+		notify("Empty.")
+	else
+		local moved = take_all(c.inv, player)
+		if next(moved) == nil then
+			log("container " .. c.id .. " searched: no room for " .. describe(c.inv:totals()))
+			notify("No room in your inventory.")
+		else
+			local left = c.inv:is_empty() and "" or (" (left: " .. describe(c.inv:totals()) .. ")")
+			log(string.format("container %s looted: took %s%s", c.id, describe(moved), left))
+			notify("Took " .. describe(moved) .. (c.inv:is_empty() and "." or ". Some did not fit."))
+		end
+	end
+	save_container(c) -- first: records the container as searched
+	save_player()
+	refresh_prompt(c)
+	broadcast_state("loot")
+end
+
+-- Uses one unit of a consumable. Effects belong to other mods: they listen for
+-- vanta_inventory:item_consumed.
+local function consume(item_id: string): (boolean, string?)
+	local def = reg:get(item_id)
+	if def == nil then
+		return false, "unknown_item"
+	end
+	if not def.tag_set.consumable then
+		notify(def.name .. " can't be used.")
+		return false, "not_consumable"
+	end
+	local ok, code = player:remove(item_id, 1)
+	if not ok then
+		notify("No " .. def.name .. " left.")
+		return false, code
+	end
+	log("used 1 " .. item_id .. " (" .. player:count(item_id) .. " left)")
+	notify("Used " .. def.name .. ".")
+	emit("vanta_inventory:item_consumed", { inventory = "player", item = item_id })
+	save_player()
+	broadcast_state("use")
+	return true, nil
+end
+
+local function forget_prompt(c: any)
+	local pid = prompts[c.id]
+	if Prompt and pid then
+		Prompt.remove(pid)
+	end
+	prompts[c.id] = nil
+end
+
+local scan_timer = 0 -- seconds to the next position read
+local read_position: () -> (number?, number?, number?) -- defined with the tick, below
+
+-- Places a test container at the player's position (read now; runs from the tick, where the
+-- page's rows and keys are handled).
+local function place_container()
+	local x, y, z = read_position()
+	if x == nil then
+		notify("Position unknown; try again.")
+		log("place refused: player position unknown")
+		return
+	end
+	local placed = 0
+	local n = 0
+	for _, c in containers do
+		if not c.fixed then
+			placed += 1
+			n = math.max(n, tonumber(string.match(c.id, "^p(%d+)$")) or 0)
+		end
+	end
+	if placed >= CONFIG.max_containers then
+		notify("Too many test containers. Remove them from the inventory page.")
+		log("place refused: " .. placed .. " containers already")
+		return
+	end
+	local id = "p" .. (n + 1)
+	-- A record left by an earlier removal would make the new container load as searched.
+	local cleared, code = store:delete("crate:" .. id)
+	if not cleared then
+		notify("Could not place a container; see the log.")
+		log(string.format("place refused: could not clear an old crate:%s record: %s", id, tostring(code)))
+		return
+	end
+	local c = new_container(id, x :: number, y :: number, z :: number, CONFIG.place_loot, false)
+	log(string.format("container %s placed at %.2f %.2f %.2f (loot %s)", c.id, c.x, c.y, c.z, c.loot))
+	notify("Test container placed.")
+	save_containers()
+	scan_timer = 0 -- show its prompt on the next tick
+end
+
+local function remove_placed_containers(): number
+	local kept, gone = {}, {}
+	for _, c in containers do
+		if c.fixed then
+			table.insert(kept, c)
+		else
+			forget_prompt(c)
+			prompt_errors[c.id] = nil
+			dirty["crate:" .. c.id] = nil
+			table.insert(gone, c.id)
+		end
+	end
+	local removed = #gone
+	containers = kept
+	-- The list first, then the crate records: a crash or refusal in between leaves stale crate
+	-- records (a later container with the same id would load as searched), never a listed
+	-- container without its record (which would roll its loot again).
+	save_containers()
+	if dirty.containers then
+		log("crate records of the removed containers kept until the container list saves")
+	else
+		for _, id in gone do
+			local ok, code = store:delete("crate:" .. id)
+			if not ok then
+				log(string.format("could not delete crate:%s: %s", id, tostring(code)))
+			end
+		end
+	end
+	log("removed " .. removed .. " test containers")
+	notify("Removed " .. removed .. " test containers.")
+	return removed
+end
+
+-- Other mods ------------------------------------------------------------------------------
+-- Requests (vise.events), answered on vanta_inventory:result { op, ok, code?, item?, count?, request? }:
+--   vanta_inventory:query {}                    -> also vanta_inventory:state
+--   vanta_inventory:give  { item, count, request? }
+--   vanta_inventory:take  { item, count, request? }
+--   vanta_inventory:use   { item, request? }
+
+local function reply(op: string, req: any, ok: boolean, code: string?)
+	emit("vanta_inventory:result", {
+		op = op, ok = ok, code = code,
+		item = type(req) == "table" and type(req.item) == "string" and req.item or nil,
+		count = type(req) == "table" and type(req.count) == "number" and req.count or nil,
+		request = type(req) == "table" and (type(req.request) == "string" or type(req.request) == "number") and req.request or nil,
+	})
+end
+
+vise.events.on("vanta_inventory:query", function()
+	broadcast_state("query")
+end)
+
+for _, op in { "give", "take" } do
+	vise.events.on("vanta_inventory:" .. op, function(req)
+		if type(req) ~= "table" or type(req.item) ~= "string" or type(req.count) ~= "number" then
+			reply(op, req, false, "bad_request")
+			return
+		end
+		local ok, code
+		if op == "give" then
+			ok, code = player:add(req.item, req.count)
+		else
+			ok, code = player:remove(req.item, req.count)
+		end
+		log(string.format("%s %s x%s from another mod: %s", op, req.item, tostring(req.count), ok and "ok" or tostring(code)))
+		if ok then
+			save_player()
+			broadcast_state(op)
+		end
+		reply(op, req, ok == true, if ok then nil else code)
+	end)
+end
+
+vise.events.on("vanta_inventory:use", function(req)
+	if type(req) ~= "table" or type(req.item) ~= "string" then
+		reply("use", req, false, "bad_request")
+		return
+	end
+	local ok, code = consume(req.item)
+	reply("use", req, ok, code)
+end)
+
+-- Inventory page (ui_kit) -------------------------------------------------------------------
+
+local function build_rows(): { any }
+	local rows = {}
+	table.insert(rows, UI.info("Weight", fmt(player:weight()) .. " / " .. fmt(CONFIG.max_weight)))
+	table.insert(rows, UI.info("Slots", (CONFIG.slots - player:free_slots()) .. " / " .. CONFIG.slots))
+	local totals = player:totals()
+	local ids = {}
+	for id in totals do
+		table.insert(ids, id)
+	end
+	table.sort(ids, function(a, b)
+		return (reg:get(a) :: any).name < (reg:get(b) :: any).name
+	end)
+	if #ids == 0 then
+		table.insert(rows, UI.info("Nothing carried"))
+	end
+	for i, id in ids do
+		if i > CONFIG.max_item_rows then
+			table.insert(rows, UI.info("+" .. (#ids - CONFIG.max_item_rows) .. " more"))
+			break
+		end
+		local def = reg:get(id) :: any
+		local label = string.format("%s x%d  %s", def.name, totals[id], fmt(def.weight * totals[id]))
+		table.insert(rows, UI.action(label, function(screen)
+			consume(id)
+			screen:set_rows(build_rows())
+		end, { id = id }))
+	end
+	local placed = 0
+	for _, c in containers do
+		if not c.fixed then
+			placed += 1
+		end
+	end
+	table.insert(rows, UI.action("Place Test Container Here", function(screen)
+		place_container()
+		screen:set_rows(build_rows())
+	end, { id = "place_container" }))
+	if placed > 0 then
+		table.insert(rows, UI.action("Remove Test Containers", function(screen)
+			remove_placed_containers()
+			screen:set_rows(build_rows())
+		end, { id = "remove_containers" }))
+	end
+	return rows
+end
+
+local menu = nil
+if UI then
+	menu = UI.menu("Inventory", {}, {
+		on_open = function(screen)
+			screen:set_rows(build_rows())
+		end,
+	})
+	UI.register("Vanta Inventory", menu, { desc = "Your items. Pick water, food or a bandage to use it." })
+	if CONFIG.inventory_key then
+		UI.open_with(menu, { key = CONFIG.inventory_key })
+	end
+end
+
+-- Tick ----------------------------------------------------------------------------------------
+
+local position_ok = true
+local reported_errors: { [string]: boolean } = {}
+
+local function call(name: string, sig: string, ...: any): (boolean, ...any)
+	return pcall(vise.native.call, name, sig, ...)
+end
+
+read_position = function(): (number?, number?, number?)
+	local ok, ped = call("PLAYER::PLAYER_PED_ID", "->h")
+	if not ok or not vise.native.handle_valid(ped) then
+		return nil, nil, nil
+	end
+	local ok_pos, x, y, z = call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", ped, true)
+	if not ok_pos or not finite(x) or not finite(y) or not finite(z) then
+		return nil, nil, nil
+	end
+	return x, y, z
+end
+
+local function scan()
+	local x, y, z = read_position()
+	if x == nil then
+		if position_ok then
+			position_ok = false
+			log("player position unavailable; prompts paused")
+		end
+		return
+	end
+	if not position_ok then
+		position_ok = true
+		log("player position available again")
+	end
+	if not Prompt then
+		return
+	end
+	for _, c in containers do
+		local dx, dy, dz = c.x - x, c.y - y, c.z - (z :: number)
+		local d = math.sqrt(dx * dx + dy * dy + dz * dz)
+		local pid = prompts[c.id]
+		if pid and not Prompt.exists(pid) then
+			-- The game dropped it (a save load): make it again. Remove first, in case the check
+			-- was wrong, so two prompts never stack on one container.
+			forget_prompt(c)
+			pid = nil
+		end
+		if pid == nil and d <= CONFIG.prompt_range then
+			local id, why = Prompt.at(c.x, c.y, c.z, prompt_text(c))
+			if id then
+				prompts[c.id] = id
+				prompt_errors[c.id] = nil
+				if why then
+					log("prompt for container " .. c.id .. ": " .. why)
+				end
+			elseif prompt_errors[c.id] ~= why then
+				prompt_errors[c.id] = why
+				log("prompt for container " .. c.id .. " not shown: " .. tostring(why))
+			end
+		elseif pid and d > CONFIG.prompt_release then
+			forget_prompt(c)
+		end
+	end
+end
+
+local retry_timer = 0
+local restore_requested = false
+
+-- vise.mods.restore_all (VISE cookbook): put the game back in a clean state. Ours: our
+-- prompts and our page. Handled on the next tick, where natives may run. A container still in
+-- range gets a fresh prompt from the next scan; nothing else of ours changes the game.
+vise.events.on("vise.mods.restore_all", function()
+	restore_requested = true
+end)
+
+local function restore_all()
+	restore_requested = false
+	if Prompt then
+		for _, c in containers do
+			forget_prompt(c)
+		end
+	end
+	if UI and menu and UI.is_open and UI.is_open(menu) then
+		menu:close()
+	end
+	log("restore_all: prompts removed, page closed")
+end
+
+local function step(dt: number)
+	if restore_requested then
+		restore_all()
+	end
+	if next(dirty) ~= nil then
+		retry_timer -= dt
+		if retry_timer <= 0 then
+			retry_timer = CONFIG.retry_interval
+			flush()
+		end
+	end
+	scan_timer -= dt
+	if scan_timer <= 0 then
+		scan_timer = CONFIG.scan_interval
+		scan()
+	end
+	if CONFIG.place_key and vise.input.just_pressed(CONFIG.place_key) then
+		place_container()
+	end
+	if Prompt then
+		for _, c in table.clone(containers) do
+			local pid = prompts[c.id]
+			if pid and Prompt.pressed(pid) then
+				open_container(c)
+			end
+		end
+	end
+end
+
+local function report_once(where: string, err: any)
+	local text = where .. ": " .. tostring(err)
+	if not reported_errors[text] then
+		reported_errors[text] = true
+		log("error in " .. text)
+	end
+end
+
+vise.on_tick(function(dt: number)
+	if UI then
+		local ok, err = pcall(UI.tick, dt)
+		if not ok then
+			report_once("ui_kit", err)
+		end
+	end
+	local ok, err = pcall(step, dt)
+	if not ok then
+		report_once("tick", err)
+	end
+	if #pending_notices > 0 then
+		local notices = pending_notices
+		pending_notices = {}
+		for _, text in notices do
+			if UI then
+				local shown, why = UI.notify(text)
+				if not shown then
+					report_once("notice", why)
+				end
+			end
+		end
+	end
+end)
+
+-- VISE 0.4.0 runs "reload" and "removed" unload handlers on the script tick (natives work);
+-- at "shutdown" natives are unavailable and the game is closing, so prompts are left alone.
+vise.on_unload(function(reason: string)
+	if Prompt and reason ~= "shutdown" then
+		pcall(Prompt.remove_all)
+	end
+	log("unloaded (" .. tostring(reason) .. ")")
+end)
+
+log(string.format("ready v%s (player: %d items in %d slots, %d containers, ui %s, prompts %s)", VERSION,
+	(function()
+		local n = 0
+		for _, count in player:totals() do
+			n += count
+		end
+		return n
+	end)(), CONFIG.slots - player:free_slots(), #containers, UI and "on" or "off", Prompt and "on" or "off"))
+
+-- For the offline tests (VISE ignores what a script returns).
+return {
+	VERSION = VERSION,
+	CONFIG = CONFIG,
+	LOOT_TABLES = LOOT_TABLES,
+	roll_loot = roll_loot,
+	container_seed = container_seed,
+	player = player,
+	containers = function()
+		return containers
+	end,
+	prompts = prompts,
+	menu = menu,
+	consume = consume,
+}

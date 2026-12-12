@@ -1,0 +1,523 @@
+-- mods/vanta-inventory/vanta-inventory.luau, the inventory owner script, run whole: the vise
+-- mock (runtime pieces), the ui_kit and prompt_helpers stand-ins in tests/support, and two
+-- scripted natives (PLAYER_PED_ID, GET_ENTITY_COORDS).
+local t = require("testkit")
+local vise_mock = require("vise_mock")
+local UI = require("ui_kit")
+local Prompt = require("prompt_helpers")
+
+local PED = "\1" .. string.rep("\0", 15)
+local ALLOWED_NATIVES = { ["PLAYER::PLAYER_PED_ID"] = true, ["ENTITY::GET_ENTITY_COORDS"] = true }
+
+local world = { x = 100, y = 200, z = 30, natives_ok = true }
+
+-- Starts the script in a fresh VM. `box` keeps the storage file between loads (a reload);
+-- `bus` is the cross-script event bus shared with `peer` scripts.
+local function boot(box: any?, bus: any?, keep_ui: boolean?)
+	vise = vise_mock.new({ runtime = true, storage_box = box, event_bus = bus })
+	vise.natives["PLAYER::PLAYER_PED_ID"] = function(sig)
+		assert(sig == "->h", "PLAYER_PED_ID signature")
+		if not world.natives_ok then
+			error("vise.native.call failed: unavailable")
+		end
+		return PED
+	end
+	vise.natives["ENTITY::GET_ENTITY_COORDS"] = function(sig, ped, flag)
+		assert(sig == "h,b->v3" and ped == PED and flag == true, "GET_ENTITY_COORDS arguments")
+		return world.x, world.y, world.z
+	end
+	if not keep_ui then
+		UI._reset()
+	end
+	Prompt._reset()
+	local mod = load_mod_script("vanta-inventory")
+	return mod, vise
+end
+
+local function fresh()
+	world.x, world.y, world.z, world.natives_ok = 100, 200, 30, true
+	return boot(nil, nil)
+end
+
+local function tick(n: number?)
+	for _ = 1, n or 1 do
+		vise._tick(0.3) -- longer than scan_interval: every tick scans
+	end
+end
+
+local function has_log(fragment: string): boolean
+	for _, line in vise.logs do
+		if string.find(line, fragment, 1, true) then
+			return true
+		end
+	end
+	return false
+end
+
+local function last_notice(): string?
+	local n = UI._state.notices
+	return n[#n]
+end
+
+-- "Place Test Container Here" on the page (rows run inside UI.tick, so inside the tick),
+-- then one tick for the prompt to appear.
+local function place(mod: any)
+	mod.menu:open()
+	mod.menu:_pick("Place Test Container Here")
+	mod.menu:close()
+	tick()
+end
+
+-- A second script on the same bus, recording what it hears.
+local function peer(bus: any, names: { string })
+	local other = vise_mock.new({ runtime = true, event_bus = bus })
+	local heard = {}
+	for _, name in names do
+		other.events.on(name, function(payload)
+			table.insert(heard, { name = name, payload = payload })
+		end)
+	end
+	return other, heard
+end
+
+t.test("loads, logs ready, registers the page, binds no key and touches no native at load", function()
+	local mod = fresh()
+	t.truthy(has_log("[vanta-inventory] ready v" .. mod.VERSION), "ready line")
+	t.truthy(UI._state.registered["Vanta Inventory"], "on the Mods page")
+	t.eq(#UI._state.bindings, 0, "no F-key by default (contract rule 6)")
+	t.eq(#vise.native_calls, 0, "no native outside on_tick")
+	t.eq(#mod.containers(), 0)
+	t.truthy(mod.player:is_empty())
+end)
+
+t.test("loot rolls are seeded, valid and cover the table", function()
+	local mod = fresh()
+	local loot = mod.LOOT_TABLES.roadside
+	local a = mod.roll_loot(loot, mod.container_seed("p1"))
+	t.eq(mod.roll_loot(loot, mod.container_seed("p1")), a, "same container, same loot")
+	local seen, different = {}, false
+	for i = 1, 500 do
+		local drops = mod.roll_loot(loot, mod.container_seed("p" .. i))
+		local units = 0
+		for _, d in drops do
+			seen[d.item] = true
+			units += d.count
+		end
+		t.truthy(units >= loot.rolls and units <= loot.rolls * 4, "units within rolls x (min..max)")
+		if not t.deep_equal(drops, a) then
+			different = true
+		end
+	end
+	t.truthy(different, "different containers roll differently")
+	t.eq(seen, { water_bottle = true, canned_food = true, bandage = true, scrap = true })
+end)
+
+t.test("the page places a test container at the player and saves it", function()
+	local mod = fresh()
+	place(mod)
+	local c = mod.containers()[1]
+	t.eq({ c.id, c.x, c.y, c.z, c.loot }, { "p1", 100, 200, 30, "roadside" })
+	t.truthy(has_log("container p1 placed at 100.00 200.00 30.00 (loot roadside)"))
+	t.eq(vise.storage.get("vi:containers")[1].id, "p1")
+	t.eq(last_notice(), "Test container placed.")
+end)
+
+t.test("placing without a player position is refused", function()
+	local mod = fresh()
+	world.natives_ok = false
+	place(mod)
+	t.eq(#mod.containers(), 0)
+	t.truthy(has_log("player position unavailable"))
+	t.truthy(has_log("place refused: player position unknown"))
+	world.natives_ok = true
+	tick()
+	t.truthy(has_log("player position available again"))
+end)
+
+t.test("the prompt shows in range and goes away past the release distance", function()
+	local mod = fresh()
+	place(mod)
+	t.eq(#Prompt._live(), 1, "in range after placing")
+	local pid = mod.prompts.p1
+	t.eq(Prompt._state.live[pid].text, "SEARCH")
+	world.x = 103 -- 3 m: between range (2.5) and release (4): stays
+	tick()
+	t.eq(Prompt._live(), { pid })
+	world.x = 105 -- 5 m: removed
+	tick()
+	t.eq(#Prompt._live(), 0)
+	t.eq(mod.prompts.p1, nil)
+	world.x = 101
+	tick()
+	t.eq(#Prompt._live(), 1, "back in range: a new prompt")
+end)
+
+t.test("a prompt the game dropped (save load) is made again", function()
+	local mod = fresh()
+	place(mod)
+	local pid = mod.prompts.p1
+	Prompt._vanish(pid)
+	tick()
+	t.truthy(mod.prompts.p1 ~= nil and mod.prompts.p1 ~= pid)
+end)
+
+t.test("a refused prompt is logged once per reason", function()
+	local mod = fresh()
+	Prompt._state.fail_next = true
+	place(mod)
+	t.truthy(has_log("prompt for container p1 not shown: the game made no interaction"))
+	tick()
+	t.eq(#Prompt._live(), 1, "the next scan tries again")
+end)
+
+t.test("pressing the prompt loots the container into the inventory and saves", function()
+	local mod = fresh()
+	local expected = mod.roll_loot(mod.LOOT_TABLES.roadside, mod.container_seed("p1"))
+	place(mod)
+	local pid = mod.prompts.p1
+	Prompt._press(pid)
+	tick()
+	for _, d in expected do
+		t.eq(mod.player:count(d.item), d.count, d.item)
+	end
+	local c = mod.containers()[1]
+	t.truthy(c.rolled and c.inv:is_empty())
+	t.eq(Prompt._state.live[pid].text, "EMPTY")
+	t.truthy(has_log("container p1 rolled roadside: "))
+	t.truthy(has_log("container p1 looted: took "))
+	t.truthy(string.find(last_notice() or "", "^Took "), last_notice())
+	t.eq(vise.storage.get("vc:crate:p1"), "vc1|")
+	t.eq(vise.storage.get("vi:containers")[1].rolled, nil, "searched state lives in the crate record")
+	t.eq(type(vise.storage.get("vc:player")), "string")
+
+	Prompt._press(pid)
+	tick()
+	t.eq(last_notice(), "Empty.")
+	t.truthy(has_log("container p1 searched: empty"))
+end)
+
+t.test("a full inventory leaves the loot in the container", function()
+	local mod = fresh()
+	mod.player:add("scrap", 25) -- 25 of 25 weight: nothing else fits
+	place(mod)
+	Prompt._press(mod.prompts.p1)
+	tick()
+	local c = mod.containers()[1]
+	t.truthy(c.rolled)
+	t.falsy(c.inv:is_empty(), "loot stays")
+	t.eq(last_notice(), "No room in your inventory.")
+	t.eq(Prompt._state.live[mod.prompts.p1].text, "SEARCH")
+	-- make room and search again
+	mod.player:remove("scrap", 25)
+	Prompt._press(mod.prompts.p1)
+	tick()
+	t.truthy(c.inv:is_empty())
+end)
+
+t.test("inventory page lists items with count and weight within the sprite budget", function()
+	local mod = fresh()
+	local menu = mod.menu
+	menu:open()
+	t.eq(menu.rows[1].label, "Weight")
+	t.eq(menu.rows[1].text, "0.0 / 25.0")
+	t.eq(menu.rows[3].label, "Nothing carried")
+	mod.player:add("water_bottle", 2)
+	mod.player:add("scrap", 3)
+	mod.player:add("bandage", 4)
+	mod.player:add("canned_food", 1)
+	menu:open()
+	local labels = {}
+	for _, r in menu.rows do
+		table.insert(labels, r.label .. (r.text and (" = " .. r.text) or ""))
+	end
+	t.eq(labels, {
+		"Weight = 4.8 / 25.0",
+		"Slots = 4 / 12",
+		"Bandage x4  0.4",
+		"Canned Food x1  0.4",
+		"Scrap Metal x3  3.0",
+		"Water Bottle x2  1.0",
+		"Place Test Container Here",
+	})
+	t.truthy(menu:_sprites() < 200, "about " .. menu:_sprites() .. " sprites, far under 360")
+end)
+
+t.test("using a consumable from the page removes one, notifies and tells other mods", function()
+	local bus = vise_mock.new_event_bus()
+	local mod = boot(nil, bus)
+	local _, heard = peer(bus, { "vanta_inventory:item_consumed", "vanta_inventory:state" })
+	mod.player:add("water_bottle", 2)
+	mod.player:add("scrap", 1)
+	local menu = mod.menu
+	menu:open()
+	menu:_pick("Water Bottle")
+	tick() -- notices are shown from the tick
+	t.eq(mod.player:count("water_bottle"), 1)
+	t.eq(last_notice(), "Used Water Bottle.")
+	t.eq(heard[1], { name = "vanta_inventory:item_consumed", payload = { inventory = "player", item = "water_bottle" } })
+	t.eq(heard[2].payload.reason, "use")
+	t.eq(menu.rows[#menu.rows - 1].label, "Water Bottle x1  0.5", "page refreshed")
+	t.eq(vise.storage.get("vc:player"), "vc1|1=water_bottle*1,2=scrap*1")
+
+	menu:_pick("Scrap Metal")
+	tick()
+	t.eq(mod.player:count("scrap"), 1)
+	t.eq(last_notice(), "Scrap Metal can't be used.")
+end)
+
+t.test("state survives a script reload", function()
+	local mod = fresh()
+	place(mod)
+	Prompt._press(mod.prompts.p1)
+	tick()
+	world.x = 140
+	place(mod) -- p2, not searched
+	local before = mod.player:list()
+	local box = vise._storage_box
+	vise._unload("reload")
+	t.eq(#Prompt._live(), 0, "prompts removed on unload")
+	t.truthy(has_log("unloaded (reload)"))
+
+	local again = boot(box, nil)
+	t.eq(again.player:list(), before)
+	local cs = again.containers()
+	t.eq(#cs, 2)
+	t.eq({ cs[1].id, cs[1].rolled, cs[1].inv:is_empty() }, { "p1", true, true })
+	t.eq({ cs[2].id, cs[2].rolled, cs[2].x }, { "p2", false, 140 })
+	t.truthy(has_log("ready v" .. again.VERSION .. " (player: "))
+end)
+
+t.test("corrupt saved data is logged and the script starts clean", function()
+	local mod0, v0 = fresh()
+	local _ = mod0
+	local box = v0._storage_box
+	v0.storage.set("vc:player", "garbage")
+	v0.storage.set("vi:containers", { { id = "BAD ID", x = 1, y = 2, z = 3, loot = "roadside" }, { id = "p1", x = 1, y = 2, z = 3, loot = "no_such_table" } })
+	local mod = boot(box, nil)
+	t.truthy(mod.player:is_empty())
+	t.eq(#mod.containers(), 0)
+	t.truthy(has_log("player inventory not loaded (corrupt)"))
+	t.truthy(has_log("ignored saved container record 1"))
+	t.truthy(has_log("ignored saved container record 2"))
+	place(mod)
+	t.eq(#mod.containers(), 1, "still works")
+end)
+
+t.test("a refused save is logged and notified once, and again after a success", function()
+	local mod = fresh()
+	mod.player:add("water_bottle", 3)
+	vise.storage_frozen = true
+	mod.consume("water_bottle")
+	mod.consume("water_bottle")
+	local failures = 0
+	for _, line in vise.logs do
+		if string.find(line, "save of player failed: storage_rejected", 1, true) then
+			failures += 1
+		end
+	end
+	t.eq(failures, 1)
+	vise.storage_frozen = false
+	mod.consume("water_bottle")
+	t.truthy(has_log("save of player works again"))
+end)
+
+t.test("other mods: give, take, use and query through vise.events", function()
+	local bus = vise_mock.new_event_bus()
+	local mod = boot(nil, bus)
+	local other, heard = peer(bus, { "vanta_inventory:result", "vanta_inventory:state", "vanta_core:item_added" })
+	other.events.emit("vanta_inventory:give", { item = "bandage", count = 3, request = "r1" })
+	t.eq(mod.player:count("bandage"), 3)
+	local results = {}
+	for _, h in heard do
+		if h.name == "vanta_inventory:result" then
+			table.insert(results, h.payload)
+		end
+	end
+	t.eq(results[1], { op = "give", ok = true, item = "bandage", count = 3, request = "r1" })
+
+	other.events.emit("vanta_inventory:take", { item = "bandage", count = 5, request = 2 })
+	other.events.emit("vanta_inventory:give", { item = "plutonium", count = 1 })
+	other.events.emit("vanta_inventory:give", "nonsense")
+	other.events.emit("vanta_inventory:use", { item = "bandage" })
+	other.events.emit("vanta_inventory:query")
+	table.clear(results)
+	local state, forwarded = nil, 0
+	for _, h in heard do
+		if h.name == "vanta_inventory:result" then
+			table.insert(results, h.payload)
+		elseif h.name == "vanta_inventory:state" then
+			state = h.payload
+		elseif h.name == "vanta_core:item_added" then
+			forwarded += 1
+		end
+	end
+	t.eq(results[2], { op = "take", ok = false, code = "not_enough", item = "bandage", count = 5, request = 2 })
+	t.eq(results[3], { op = "give", ok = false, code = "unknown_item", item = "plutonium", count = 1 })
+	t.eq(results[4], { op = "give", ok = false, code = "bad_request" })
+	t.eq(results[5], { op = "use", ok = true, item = "bandage" })
+	t.eq(state.reason, "query")
+	t.eq(state.items, { bandage = 2 })
+	t.eq(state.max_weight, 25)
+	t.eq(forwarded, 1, "vanta_core events are forwarded")
+	t.truthy(has_log("give bandage x3 from another mod: ok"))
+end)
+
+t.test("remove test containers from the page", function()
+	local mod = fresh()
+	place(mod)
+	world.x = 150
+	place(mod)
+	t.eq(#mod.containers(), 2)
+	mod.menu:open()
+	mod.menu:_pick("Remove Test Containers")
+	t.eq(#mod.containers(), 0)
+	t.eq(#Prompt._live(), 0)
+	t.eq(vise.storage.get("vi:containers"), {})
+	t.truthy(has_log("removed 2 test containers"))
+end)
+
+t.test("removing containers saves the list before deleting crate records", function()
+	local mod = fresh()
+	place(mod)
+	Prompt._press(mod.prompts.p1)
+	tick()
+	t.eq(vise.storage.get("vc:crate:p1"), "vc1|")
+	vise.storage_frozen = true
+	mod.menu:open()
+	mod.menu:_pick("Remove Test Containers")
+	t.eq(vise.storage.get("vc:crate:p1"), "vc1|", "kept while the list is not saved")
+	t.eq(#vise.storage.get("vi:containers"), 1)
+	t.truthy(has_log("crate records of the removed containers kept until the container list saves"))
+	vise.storage_frozen = false
+	mod.menu:_pick("Place Test Container Here") -- a new p1: the stale record must not carry over
+	t.eq(vise.storage.get("vc:crate:p1"), nil, "old record cleared")
+	local box = vise._storage_box
+	vise._unload("reload")
+	local again = boot(box, nil)
+	t.eq(#again.containers(), 1)
+	t.falsy(again.containers()[1].rolled, "the new p1 is not searched")
+end)
+
+t.test("the number of placed containers is capped", function()
+	local mod = fresh()
+	mod.CONFIG.max_containers = 2
+	place(mod)
+	place(mod)
+	place(mod)
+	t.eq(#mod.containers(), 2)
+	t.truthy(has_log("place refused: 2 containers already"))
+end)
+
+t.test("only the two documented natives are called, both from the tick", function()
+	local mod = fresh()
+	place(mod)
+	Prompt._press(mod.prompts.p1)
+	tick(5)
+	for _, name in vise.native_calls do
+		t.truthy(ALLOWED_NATIVES[name], "unexpected native " .. name)
+	end
+	t.truthy(#vise.native_calls > 0)
+end)
+
+t.test("a non-handle from PLAYER_PED_ID reads as no position", function()
+	fresh()
+	vise.natives["PLAYER::PLAYER_PED_ID"] = function()
+		return 42
+	end
+	tick(3)
+	t.truthy(has_log("player position unavailable"))
+end)
+
+t.test("an error in a tick is contained and logged once; ui_kit ticks with the script", function()
+	local mod = fresh()
+	place(mod)
+	local real = Prompt.pressed
+	Prompt.pressed = function()
+		error("boom")
+	end
+	tick(3)
+	Prompt.pressed = real
+	local count = 0
+	for _, line in vise.logs do
+		if string.find(line, "error in tick:", 1, true) and string.find(line, "boom", 1, true) then
+			count += 1
+		end
+	end
+	t.eq(count, 1)
+	t.eq(UI._state.ticks, 4, "UI.tick ran on every tick")
+	Prompt._press(mod.prompts.p1)
+	tick()
+	t.truthy(mod.containers()[1].rolled, "the script keeps working")
+end)
+
+t.test("a refused save is retried from the tick until it works", function()
+	local mod = fresh()
+	mod.player:add("water_bottle", 3)
+	vise.storage_frozen = true
+	mod.consume("water_bottle")
+	t.eq(vise.storage.get("vc:player"), nil, "refused")
+	vise.storage_frozen = false
+	tick(4) -- retry_interval 1.0 s at 0.3 s per tick
+	t.eq(vise.storage.get("vc:player"), "vc1|1=water_bottle*2")
+	t.truthy(has_log("save of player works again"))
+end)
+
+t.test("the searched container is saved before the player, so loot is never duplicated", function()
+	local mod = fresh()
+	place(mod)
+	vise.storage_frozen = true -- the crate write is the first to be refused
+	Prompt._press(mod.prompts.p1)
+	tick()
+	t.falsy(mod.player:is_empty(), "looted in memory")
+	t.eq(vise.storage.get("vc:crate:p1"), nil)
+	t.eq(vise.storage.get("vc:player"), nil, "the player is not saved after a failed crate write")
+	t.truthy(has_log("save of crate:p1 failed: storage_rejected"))
+	t.falsy(has_log("save of player failed"), "the flush stopped at the first failure")
+
+	-- a reload now loses the loot (both records old) but cannot duplicate it
+	local box = vise._storage_box
+	vise._unload("reload")
+	local again = boot(box, nil)
+	t.truthy(again.player:is_empty())
+	t.falsy(again.containers()[1].rolled)
+
+	-- once storage works again, saving resumes
+	vise.storage_frozen = false
+	again.player:add("bandage", 1)
+	again.consume("bandage")
+	t.eq(vise.storage.get("vc:player"), "vc1|")
+end)
+
+t.test("vise.mods.restore_all removes our prompts and closes the page on the next tick", function()
+	local mod = fresh()
+	place(mod)
+	local pid = mod.prompts.p1
+	mod.menu:open()
+	vise.events.emit("vise.mods.restore_all", nil)
+	t.truthy(mod.menu.is_open, "nothing happens outside the tick")
+	tick()
+	t.falsy(mod.menu.is_open, "page closed")
+	t.falsy(Prompt.exists(pid), "old prompt removed")
+	t.truthy(has_log("restore_all: prompts removed, page closed"))
+	t.eq(#Prompt._live(), 1, "still in range: the next scan shows a fresh prompt")
+end)
+
+t.test("unload at shutdown leaves the prompts alone (natives are gone by then)", function()
+	local mod = fresh()
+	place(mod)
+	local _ = mod
+	vise._unload("shutdown")
+	t.eq(#Prompt._live(), 1)
+	t.truthy(has_log("unloaded (shutdown)"))
+end)
+
+t.test("an optional place key places a container from the tick", function()
+	local mod = fresh()
+	mod.CONFIG.place_key = "F6"
+	vise._press("F6")
+	tick()
+	t.eq(#mod.containers(), 1)
+	t.eq(#UI._state.bindings, 0, "the page key is separate and still unset")
+end)
+
+return t.finish()
