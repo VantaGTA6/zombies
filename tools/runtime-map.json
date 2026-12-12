@@ -16,5 +16,5 @@
     "vehicle-access.json": ["enabled"],
     "super_powers.json": ["enabled", "god_protection"]
   },
-  "log_prefixes": ["[vehicle-access]", "[console] [vehicle-access]"]
+  "log_prefixes": ["[vehicle-access]", "[console] [vehicle-access]", "[vanta-inventory]"]
 }
