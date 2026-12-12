@@ -141,7 +141,7 @@ Check this table before binding anything, and update it when a binding changes.
 | NUMPAD5, NUMPAD8 | `super_powers.luau` | dash, blast punch |
 | F4 / Insert | `vise-menu` | open the VISE menu |
 | F10 | `ui_kit` (VISE 0.4.0) | open the shared Mods page of every `ui_kit` mod |
-| 1, 2, 3, 4, 6, 7, 8, 9 (top row) | `vehicle-access.luau` | see `mods/vehicle-access/README.md` |
+| 1, 2, 4, 6, 7, 8, 9 (top row) | `vehicle-access.luau` v0.15 | see `mods/vehicle-access/README.md` |
 | F7, F8 | nobody — **do not use** | they reach the game (F8 moves the clock) |
 
 ## 6. Debugging
