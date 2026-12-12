@@ -4,6 +4,7 @@
     { "repo": "mods/vehicle-access/vehicle-access.luau", "install": "bin/scripts/vehicle-access.luau" },
     { "repo": "mods/lib/vanta_console.luau", "install": "bin/scripts/lib/vanta_console.luau" },
     { "repo": "mods/vanta-inventory/vanta-inventory.luau", "install": "bin/scripts/vanta-inventory.luau" },
+    { "repo": "mods/vanta-fuel/vanta-fuel.luau", "install": "bin/scripts/vanta-fuel.luau" },
     { "repo": "mods/lib/vanta_core.luau", "install": "bin/scripts/lib/vanta_core.luau" },
     { "repo": "mods/lib/vanta_core/items.luau", "install": "bin/scripts/lib/vanta_core/items.luau" },
     { "repo": "mods/lib/vanta_core/inventory.luau", "install": "bin/scripts/lib/vanta_core/inventory.luau" },
