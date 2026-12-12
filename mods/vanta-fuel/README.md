@@ -114,7 +114,7 @@ Not used, and why:
 
 ## How to test
 
-Offline: `python -I tools/run_luau_tests.py vanta-fuel` runs two files, 13 model cases and 29
+Offline: `python -I tools/run_luau_tests.py vanta-fuel` runs two files, 13 model cases and 30
 whole-script cases, against a scripted world and a fake inventory on the event bus.
 
 In game: the step-by-step script with the expected `vise.log` lines is in

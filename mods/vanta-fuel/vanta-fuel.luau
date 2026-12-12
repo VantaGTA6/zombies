@@ -802,6 +802,9 @@ local function handle_inbox(px: number?, py: number?, pz: number?)
 				if apply_fuel(h, v, CONFIG.jerry_can_litres, "jerry can (inventory)") <= 0 then
 					refund(msg.item, "the tank was full")
 				end
+			elseif v.wear <= 0 and Model.condition(v) >= CONFIG.repair_below then
+				refund(msg.item, "nothing to repair")
+				notify("The engine needs no repair; kit returned.")
 			else
 				apply_repair(h, v)
 			end

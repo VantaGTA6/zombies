@@ -460,6 +460,18 @@ t.test("jerry can used from the inventory page while in the car refuels it", fun
 	t.eq(#inv.requests, 0)
 end)
 
+t.test("a repair kit used from the inventory on a healthy car is given back", function()
+	boot()
+	world.in_car = true
+	tick(1)
+	vise.events.emit("vanta_inventory:item_consumed", { inventory = "player", item = "repair_kit" })
+	tick(1)
+	t.eq(health_writes, {})
+	t.eq(inv.requests[1].op, "give")
+	t.eq(inv.requests[1].item, "repair_kit")
+	t.truthy(has_notice("kit returned"))
+end)
+
 t.test("item_consumed from another inventory is ignored", function()
 	boot()
 	world.in_car = true
