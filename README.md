@@ -2,6 +2,8 @@
 
 An open-world zombie survival mod written as a VISE Luau script. It aims for a DayZ-like sandbox: no traffic, no police and no story, just the city and the dead.
 
+**Community:** join the Vanta Discord at https://discord.gg/kn4qXazS9N
+
 ## What it does
 
 - **Population:** every ambient person near the player becomes a zombie. Traffic, police, the wanted level and pedestrian scenarios (benches, phones, dog walks) are switched off.
