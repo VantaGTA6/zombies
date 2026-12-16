@@ -12,6 +12,15 @@ Thumbs.db
 tools/runtime.local.json
 .runtime/
 
-# Claude Code: session worktrees and local settings stay local; only the shared subagent definitions are versioned
-.claude/*
-!.claude/agents/
+# AI assistant files and team coordination stay local (never published)
+AGENTS.md
+CLAUDE.md
+GEMINI.md
+CODEX.md
+HANDOFF*.md
+.claude/
+.codex/
+.gemini/
+.cursor/
+.aider*
+management/

@@ -2,7 +2,7 @@
 
 One row per native or behaviour **tested in game**, plus experiments that are designed but have not
 run. Read it before proposing a test; do not repeat a `failure-reproduced` or HOLD row without a new,
-documented reason. Levels are defined in `AGENTS.md` §4.
+documented reason. Levels are defined in the README (Evidence levels).
 
 Environment for every row below unless stated otherwise: build `1.0.2.1`, larp `1.3.1`,
 **VISE `0.3.2`**, offline story mode. Rows must be re-confirmed after a VISE upgrade (D-002).
@@ -124,7 +124,7 @@ powers and possibly godmode were on during it. Automatic removal and overrides w
 
 ## Vanta Inventory first launch (T-401, 2026-12-12)
 
-Install: VISE 0.4.0, files from main `7630fa1` (deploy record in `management/handoffs/T-401.md`).
+Install: VISE 0.4.0, files from main `7630fa1`.
 Evidence outside git: `vise.log` (71 lines, sha256 `A3D04563…9020`) and the runner's `play.log`
 (386 lines, sha256 `82032E0F…E3F6`).
 

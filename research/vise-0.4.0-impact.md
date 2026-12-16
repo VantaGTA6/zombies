@@ -2,7 +2,7 @@
 
 Offline analysis, 2026-12-12. No game launched, nothing written to `<LarpRoot>`. Scope: what touches
 our scripts, the upgrade itself, and what 0.4.0 unlocks for the next mods. Evidence levels follow
-`AGENTS.md` §4; everything here is **static** unless a row says otherwise.
+the evidence levels in the README; everything here is **static** unless a row says otherwise.
 
 ## 0. Sources
 

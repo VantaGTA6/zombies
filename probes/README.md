@@ -37,7 +37,7 @@ hard crash becomes a data point instead of an unexplained freeze.
 > **Before the next run:** `probe.luau` still binds **F7/F8**. Those keys are not swallowed by
 > `vise.input` and also reach the game (F8 moved the clock, ledger row L-101). Rebind them to free
 > keys from the key map in `docs/MODDING-NOTES.md` first (task T-203). Only the runtime owner runs
-> probes (`management/STATUS.md`), and `research/RUNTIME-LEDGER.md` must be checked so no native is
+> probes (the team's status board), and `research/RUNTIME-LEDGER.md` must be checked so no native is
 > probed twice.
 
 1. Copy `probe.luau` into the VISE `scripts/` folder.
@@ -63,12 +63,12 @@ which one stops erroring.
 
 ## Where this leads
 
-Probes exist to unblock the systems on the roadmap (`management/ROADMAP.md`), in priority order:
+Probes exist to unblock the systems on the roadmap (the team roadmap), in priority order:
 pickups and item natives for loot and inventory, then ped creation for an NPC dealer. Pick the next
 probe from the system that needs it, not from the list order.
 
 A zombie mod is **not** a goal here: another team member already maintains one, with its own test
-bench, and it must not be duplicated (`management/DECISIONS.md` D-004).
+bench, and it must not be duplicated (team decision D-004).
 
 ## Rules
 

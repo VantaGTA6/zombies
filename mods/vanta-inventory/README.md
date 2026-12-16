@@ -143,7 +143,7 @@ food their effects.
 | through `ui_kit` (VISE 0.4.0): `GRAPHICS::_DRAW_SCRIPT_SPRITE_WITH_UV` and VISE's game UI bridge | the library's | none | **unvalidated**; never called directly |
 | `PAD::DISABLE_CONTROL_ACTION` (`0xF863094301664992`), overlay menu only | `i32,u32,b->` (`0`, action hash, `false`), 37 actions per tick while the menu is open. The signature is the one VISE's `ui_kit_game.luau` uses; our `data/vise-signatures-1.0.2.1.json` entry has no signature | none; `ui_kit_game` runs the same call while a `ui_kit` page is open | static; **unvalidated** as our own call. Which game action each menu key triggers in GTA VI is not recorded. Refusals are logged once; all refused stops it; `menu_block_controls = false` or the Settings checkbox turns it off |
 
-Evidence cards (from the `native-evidence` subagent, T-401): both direct natives are in the 0.4.0
+Evidence cards (T-401): both direct natives are in the 0.4.0
 profile with those hashes; the planned signatures match the ScriptHook VI cross-check (args and
 return) and our existing use. Both are called only inside `vise.on_tick`, each in `pcall`; the
 handle is checked with `vise.native.handle_valid` and the coordinates must be finite numbers.
@@ -226,8 +226,8 @@ fallback to the list, and `restore_all`; and `vanta_menu`'s rows, navigation, su
 hold-to-repeat, layout, control-block calls and drawing).
 
 In game (offline story mode, a disposable save; godmode state recorded): the step-by-step script
-with the expected `vise.log` lines is in `management/handoffs/T-401.md`; for the overlay menu and
-the overlay probe in `management/handoffs/T-403.md`. Every line of this mod
+with the expected `vise.log` lines is in the team's internal test notes (T-401); for the overlay menu and
+the overlay probe in the team's internal test notes (T-403). Every line of this mod
 starts with `[vanta-inventory]`: `ready v0.4.0`, `container p1 placed at …`, `container p1 rolled
 roadside: …`, `container p1 looted: took …`, `used 1 water_bottle (… left)`, `unloaded (reload)`.
 

@@ -14,7 +14,7 @@ Build: **1.0.2.1** (Xbox Series). Nothing in this document is valid for another 
 | Script extender | VISE `0.3.2`, ABI `1.1`, Luau `0.748` | `<LarpRoot>\bin` |
 
 Upstream VISE `0.4.0` was released on 2026-12-11 and is **not installed** yet (see
-`management/DECISIONS.md` D-002). Every statement below is about 0.3.2 unless it says otherwise.
+team decision D-002). Every statement below is about 0.3.2 unless it says otherwise.
 | Game | `1.0.2.1` | `<GameRoot>` |
 
 larp launches the game; VISE is loaded into it by `xinput1_4.dll` (the proxy). VISE is what
@@ -269,7 +269,6 @@ GTA V header applies without checking this build's signatures.
 |---|---|
 | `research/RUNTIME-LEDGER.md` | one row per native or behaviour tested in game, with its evidence level |
 | `docs/MOD-CONTRACT.md` | what every mod must meet before it is called done |
-| `management/` | status, tasks, roadmap, decisions and handoffs (start with `AGENTS.md`) |
 | `probes/vehicle-targeting-1.0.2.1.md` | **the experiment log.** Every vehicle-targeting test, its evidence and its limits. Owned by the vehicle workstream; read it before touching targeting |
 | `research/survival-systems.md` | what the catalog supports for survival, the build order, and what is blocked |
 | `mods/vehicle-access/README.md` | the vehicle mod: keys, what is signed vs measured, known unknowns |

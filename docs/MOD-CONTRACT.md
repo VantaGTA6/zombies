@@ -55,4 +55,4 @@ mods/lib/<module>.luau  shared modules (deployed to scripts\lib\)
 - Acceptance criteria of the task met, with evidence in the ledger.
 - Regression: the previous behaviours of the mod still pass.
 - README, ledger and task entry updated; handoff written.
-- Reviewed by the Manager (`luau-reviewer` subagent plus a human-readable diff).
+- Reviewed by the Manager (a contract review plus a human-readable diff).

@@ -84,7 +84,7 @@ drops land as marker prompts.
 
 ## Prop (CONFIG.prop, off)
 
-A visible object needs evidence that does not exist yet (`management/handoffs/T-601.md`):
+A visible object needs evidence that does not exist yet (the team's internal test notes (T-601)):
 - **A sourced object model exists:** `prop_am_laptop_01a` (ScriptHook VI NativeDB, CC BY 4.0;
   `NOTICE.md`). `mods/lib/vanta_hash.luau` reproduces its hash offline. It is not set here yet:
   `CONFIG.prop_model` stays `nil`, and the prop stays off, until the probe has created and deleted
@@ -144,7 +144,7 @@ Offline: `python -I tools/run_luau_tests.py vanta-drops` runs two files.
   - `restore_all`;
   - the prop path with scripted natives.
 
-In game: the step-by-step script is in `management/handoffs/T-601.md`. Every line of this mod
+In game: the step-by-step script is in the team's internal test notes (T-601). Every line of this mod
 starts with `[vanta-drops]`:
 - `ready v0.1.0`
 - `DROP drop_1 announced (TEST key) at …`

@@ -99,7 +99,7 @@ Offline: `python -I tools/run_luau_tests.py vanta-crafting` runs two files.
 - 19 whole-script cases, against a fake all-or-nothing inventory.
 
 In game: the step-by-step script with the expected `vise.log` lines is in
-`management/handoffs/T-503.md`. Every line of this mod starts with `[vanta-crafting]`:
+the team's internal test notes (T-503). Every line of this mod starts with `[vanta-crafting]`:
 - `ready v0.1.0`
 - `BENCH t1 placed at …`
 - `CRAFT START …`, `TX … take …`, `CRAFTED …`

@@ -58,5 +58,26 @@ Luau scripts that share one item and inventory core:
 | `tests/` | offline Luau tests: `python -I tools/run_luau_tests.py` |
 | `data/` | snapshot of the native catalog from the team's natives repository, for evidence lookups |
 
-Start at [`AGENTS.md`](AGENTS.md); current state is in `management/STATUS.md`, work items in
-`management/TASKS.md`, and in-game evidence in `research/RUNTIME-LEDGER.md`.
+In-game evidence for every native and behaviour the mods rely on is in
+[`research/RUNTIME-LEDGER.md`](research/RUNTIME-LEDGER.md); how the stack works is in
+[`docs/MODDING-NOTES.md`](docs/MODDING-NOTES.md), and the minimum rules for a mod are in
+[`docs/MOD-CONTRACT.md`](docs/MOD-CONTRACT.md).
+
+## Evidence levels
+
+Every claim about a native or a behaviour carries one of these levels:
+
+| Level | Meaning |
+|---|---|
+| `catalogued` | a name/hash in the catalog, nothing more |
+| `static` | signature or behaviour inferred from disassembly or docs |
+| `hypothesis` | an experiment is designed but has not run |
+| `runtime-confirmed` | observed in game, with a log excerpt; scope = the tested scenario only |
+| `failure-reproduced` | a failure or crash observed and recorded |
+| `done` | meets the acceptance criteria of its task, including regression checks |
+
+A native that returned without error has not been shown to work.
+
+## License
+
+[MIT](LICENSE). Third-party catalog data keeps its own terms: see [`NOTICE.md`](NOTICE.md).

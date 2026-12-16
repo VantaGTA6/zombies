@@ -61,7 +61,7 @@ health write, behind `CONFIG.bandage_heals`, which is **off** by default.
 - **Evidence:** the signatures are `static` (T-502 `native-evidence` card). No ped health native
   has a ledger row, and ped health is an integer of unknown scale, which is why the heal is a
   share of the max. Vehicle health is 0..1 (L-007), and that does not carry over to peds.
-- **Before switching it on:** the runtime owner runs the probe in `management/handoffs/T-502.md`.
+- **Before switching it on:** the runtime owner runs the probe in the team's internal test notes (T-502).
   The switch goes on only after that probe gives a ledger row.
 
 ## Keys and settings
@@ -121,7 +121,7 @@ Offline: `python -I tools/run_luau_tests.py vanta-survival`. There are 21 cases:
 `restore_all`, and the bandage heal with scripted natives (share of max, cap, no write at full
 health, never on a dead player or a bad read, a refused write).
 
-In game: the step-by-step script is in `management/handoffs/T-502.md`. Every line starts with
+In game: the step-by-step script is in the team's internal test notes (T-502). Every line starts with
 `[vanta-survival]`. The lines to expect:
 
 - `ready v0.1.0 (hunger 0% fine, thirst 0% fine, bandage heals off)`

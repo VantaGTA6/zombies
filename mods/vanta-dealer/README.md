@@ -126,7 +126,7 @@ Offline: `python -I tools/run_luau_tests.py vanta-dealer`. There are 21 cases. T
 
 The inventory owner is a stand-in peer script that answers exactly like `vanta-inventory`.
 
-In game: the script in `management/handoffs/T-602.md`.
+In game: the script in the team's internal test notes (T-602).
 
 Expected log lines:
 - `[vanta-dealer] ready v0.1.0 (0 dealers, 11 offers, prompts on, peds off)`

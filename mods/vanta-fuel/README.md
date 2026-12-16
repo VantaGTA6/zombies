@@ -70,7 +70,7 @@ Settings: the `CONFIG` table at the top of the script.
 ## Natives used
 
 All calls are inside `vise.on_tick` and wrapped in `pcall`. No call is made at load, in an event
-handler, or at `shutdown`. Evidence cards came from the `native-evidence` subagent on 2026-12-12,
+handler, or at `shutdown`. Evidence cards were written on 2026-12-12,
 using the 0.4.0 bundle profile, `data/vise-signatures-1.0.2.1.json`, VISE's shipped scripts and
 the ledger.
 
@@ -118,7 +118,7 @@ Offline: `python -I tools/run_luau_tests.py vanta-fuel` runs two files, 13 model
 whole-script cases, against a scripted world and a fake inventory on the event bus.
 
 In game: the step-by-step script with the expected `vise.log` lines is in
-`management/handoffs/T-501.md`. Every line of this mod starts with `[vanta-fuel]`:
+the team's internal test notes (T-501). Every line of this mod starts with `[vanta-fuel]`:
 - load and enter: `ready v0.1.0`, `new v1 fuel=…`, `ENTER v1 …`
 - fuel: `FUEL LEVEL v1 0 -> 1`, `STOP v1 needed (empty)`, `STOP v1 engine-off call #1`
 - refuel and fuel points: `REFUEL v1 jerry can +10.0 L`, `RELEASE v1 (refuelled)`,
